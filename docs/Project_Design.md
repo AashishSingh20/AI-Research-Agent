@@ -467,7 +467,7 @@ Automated tests will be implemented using pytest.
 | Citation correctness | Whether cited sources actually support their associated claims. |
 | Source diversity | Whether the report incorporates independent and relevant sources. |
 | Research efficiency | Whether useful evidence is obtained within execution limits. |
-| Uncertainty handling | Whether incomplete
+| Uncertainty handling | Whether incomplete |
 
 ## 10. Development Roadmap and Acceptance Criteria
 
