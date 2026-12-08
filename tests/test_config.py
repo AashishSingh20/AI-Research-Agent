@@ -36,3 +36,64 @@ def test_missing_groq_api_key(monkeypatch):
         and error["type"] == "missing"
         for error in exc_info.value.errors()
     )
+
+def test_default_search_settings(monkeypatch):
+    # Remove environment variables that could override defaults.
+    monkeypatch.delenv("MAX_SEARCH_CALLS", raising=False)
+    monkeypatch.delenv("MAX_RESULTS_PER_SEARCH", raising=False)
+    monkeypatch.delenv("SEARCH_TIMEOUT", raising=False)
+
+    # Create settings without providing search values.
+    settings = Settings(
+        _env_file=None,
+        groq_api_key="test-api-key",
+    )
+
+    # Verify the original default values.
+    assert settings.max_search_calls == 15
+    assert settings.max_results_per_search == 5
+    assert settings.search_timeout == 30
+
+
+# Run the same test with different invalid settings.
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("max_search_calls", 0),
+        ("max_search_calls", -5),
+        ("max_results_per_search", 0),
+        ("max_results_per_search", 21),
+        ("search_timeout", 0),
+        ("search_timeout", -10),
+    ],
+)
+def test_invalid_search_settings(field, value):
+    # Expect Pydantic to reject the invalid value.
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(
+            _env_file=None,
+            groq_api_key="test-api-key",
+            **{field: value},
+        )
+
+    # Confirm that the error belongs to the tested field.
+    assert any(
+        error["loc"] == (field,)
+        for error in exc_info.value.errors()
+    )
+
+
+def test_custom_search_settings():
+    # Create settings with valid custom values.
+    settings = Settings(
+        _env_file=None,
+        groq_api_key="test-api-key",
+        max_search_calls=10,
+        max_results_per_search=3,
+        search_timeout=20,
+    )
+
+    # Verify that custom values are accepted.
+    assert settings.max_search_calls == 10
+    assert settings.max_results_per_search == 3
+    assert settings.search_timeout == 20
