@@ -41,6 +41,17 @@ class Settings(BaseSettings):
     # ge=1 ensures that the timeout is always positive.
     search_timeout: int = Field(default=30, ge=1)
 
+    # Research execution limits
+
+    # Maximum number of LLM calls per research session.
+    max_llm_calls: int = Field(default=20, ge=1)
+    
+    # Maximum number of research iterations.
+    max_iterations: int = Field(default=3, ge=1)
+    
+    # Maximum execution time in seconds.
+    max_execution_time: int = Field(default=300, ge=1)
+
     @field_validator("groq_api_key")
     @classmethod
     def validate_groq_api_key(cls, value: SecretStr) -> SecretStr:

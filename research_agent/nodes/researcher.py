@@ -1,6 +1,6 @@
 from research_agent.config import get_settings
 from research_agent.models import TaskStatus
-from research_agent.state import ResearchState
+from research_agent.state import ResearchState, initialize_state
 
 from research_agent.tools.search import (
     search_web,
@@ -103,4 +103,15 @@ def researcher_node(state: ResearchState) -> dict:
         "errors": errors,
         "search_call_count": search_call_count,
         "termination_reason": termination_reason,
+        "iteration_count": state["iteration_count"] + 1,
     }
+
+def test_researcher_iteration_count():
+    state = initialize_state("What is Agentic AI?")
+
+    state["iteration_count"] = 1
+
+    result = researcher_node(state)
+
+    assert result["iteration_count"] == 2
+    assert state["iteration_count"] == 1

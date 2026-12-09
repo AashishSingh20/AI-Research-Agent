@@ -14,7 +14,7 @@ class ResearchState(TypedDict):
 
     research_tasks: list[ResearchTask]
     evidence: list[Evidence]
-    evaluation: EvaluationResult | None
+    evaluation: EvaluationResult | None  #This means the evaluation can contain either an Evaluation Result object or None
 
     iteration_count: int
     search_call_count: int

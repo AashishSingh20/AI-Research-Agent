@@ -329,3 +329,13 @@ def test_state_immutability(monkeypatch):
 
     # Verify that the updated task is a separate object.
     assert result["research_tasks"][0] is not state["research_tasks"][0]
+
+def test_researcher_iteration_count():
+    state = initialize_state("What is Agentic AI?")
+
+    state["iteration_count"] = 1
+
+    result = researcher_node(state)
+
+    assert result["iteration_count"] == 2
+    assert state["iteration_count"] == 1

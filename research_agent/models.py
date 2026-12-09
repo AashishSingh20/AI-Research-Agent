@@ -20,14 +20,13 @@ class TaskStatus(str, Enum):
 
 
 class ResearchTask(BaseModel):
-    """An actionable research task."""
-
     task_id: NonEmptyString = Field(
         default_factory=lambda: str(uuid4())
     )
     query: NonEmptyString
     objective: NonEmptyString
     status: TaskStatus = TaskStatus.PENDING
+    is_critical: bool = True
 
 
 class Evidence(BaseModel):
@@ -48,27 +47,27 @@ class Evidence(BaseModel):
 
 
 class EvaluationResult(BaseModel):
-    """Assessment of collected research evidence."""
-
     is_sufficient: bool
 
-    coverage_score: float = Field(
-        ge=0.0,
-        le=1.0,
-    )
+    coverage_score: float = Field(ge=0.0, le=1.0)
 
     missing_information: list[NonEmptyString]
+
+    critical_missing_information: list[NonEmptyString] = Field(
+        default_factory=list
+    )
+
     conflicting_information: list[NonEmptyString]
+
     suggested_queries: list[NonEmptyString]
 
     reasoning: NonEmptyString
 
 
 class PlannedTask(BaseModel):
-    """A research task suggested by the LLM."""
-
     query: NonEmptyString
     objective: NonEmptyString
+    is_critical: bool = True
 
 
 class ResearchPlan(BaseModel):

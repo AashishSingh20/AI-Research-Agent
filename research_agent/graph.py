@@ -3,22 +3,50 @@ from langgraph.graph import StateGraph, START, END
 from research_agent.state import ResearchState
 from research_agent.nodes.planner import planner_node
 from research_agent.nodes.researcher import researcher_node
+from research_agent.nodes.evaluator import evaluator_node
+from research_agent.nodes.follow_up import follow_up_node
+
+from research_agent.routing import (
+    termination_check_node,
+    route_after_termination_check,
+    route_after_follow_up,
+)
 
 
 def build_graph():
-    """Build and compile the research workflow."""
-
-    # Create a graph using our research state.
     graph = StateGraph(ResearchState)
 
-    # Register the nodes.
+    # Register nodes.
     graph.add_node("planner", planner_node)
     graph.add_node("researcher", researcher_node)
+    graph.add_node("evaluator", evaluator_node)
+    graph.add_node("termination_check", termination_check_node)
+    graph.add_node("follow_up", follow_up_node)
 
-    # Define the execution order.
+    # Connect fixed edges.
     graph.add_edge(START, "planner")
     graph.add_edge("planner", "researcher")
-    graph.add_edge("researcher", END)
+    graph.add_edge("researcher", "evaluator")
+    graph.add_edge("evaluator", "termination_check")
 
-    # Compile the graph into an executable workflow.
+    # Decide whether more research is needed.
+    graph.add_conditional_edges(
+        "termination_check",
+        route_after_termination_check,
+        {
+            "continue": "follow_up",
+            "stop": END,
+        },
+    )
+
+    # Decide whether another research round is possible.
+    graph.add_conditional_edges(
+        "follow_up",
+        route_after_follow_up,
+        {
+            "continue": "researcher",
+            "stop": END,
+        },
+    )
+
     return graph.compile()
