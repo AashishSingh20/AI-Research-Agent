@@ -6,6 +6,8 @@ from research_agent.models import (
     TaskStatus,
     Evidence,
     EvaluationResult,
+    ReportFinding,
+    ResearchReport,
 )
 
 
@@ -110,3 +112,104 @@ def test_evaluation_invalid_coverage_score(score):
             suggested_queries=[],
             reasoning="Evaluation completed.",
         )
+
+# ReportFinding tests
+
+def test_report_finding_valid():
+    finding = ReportFinding(
+        heading="Task Automation",
+        content="AI agents can automate tasks.",
+        source_ids=["source-1", "source-2"],
+    )
+
+    assert finding.heading == "Task Automation"
+    assert len(finding.source_ids) == 2
+
+
+@pytest.mark.parametrize("source_ids", [[], [""], [" "]])
+def test_report_finding_invalid_source_ids(source_ids):
+    with pytest.raises(ValidationError):
+        ReportFinding(
+            heading="Task Automation",
+            content="AI agents can automate tasks.",
+            source_ids=source_ids,
+        )
+
+
+@pytest.mark.parametrize("heading", ["", " ", "   "])
+def test_report_finding_invalid_heading(heading):
+    with pytest.raises(ValidationError):
+        ReportFinding(
+            heading=heading,
+            content="AI agents can automate tasks.",
+            source_ids=["source-1"],
+        )
+
+
+@pytest.mark.parametrize("content", ["", " ", "   "])
+def test_report_finding_invalid_content(content):
+    with pytest.raises(ValidationError):
+        ReportFinding(
+            heading="Task Automation",
+            content=content,
+            source_ids=["source-1"],
+        )
+
+# ResearchReport tests
+
+def test_research_report_valid():
+    report = ResearchReport(
+        title="Agentic AI Research",
+        executive_summary="Overview of Agentic AI.",
+        findings=[
+            ReportFinding(
+                heading="Automation",
+                content="AI agents can automate tasks.",
+                source_ids=["source-1"],
+            )
+        ],
+        limitations=["Limited experimental evidence."],
+        conclusion="Agentic AI supports automation.",
+    )
+
+    assert report.title == "Agentic AI Research"
+    assert len(report.findings) == 1
+    assert isinstance(report.findings[0], ReportFinding)
+    assert report.findings[0].source_ids == ["source-1"]
+
+
+def test_research_report_empty_findings():
+    with pytest.raises(ValidationError):
+        ResearchReport(
+            title="Research Report",
+            executive_summary="Research summary.",
+            findings=[],
+            limitations=[],
+            conclusion="Research conclusion.",
+        )
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["title", "executive_summary", "conclusion"],
+)
+@pytest.mark.parametrize("value", ["", " ", "   "])
+def test_research_report_invalid_fields(field, value):
+    data = {
+        "title": "Research Report",
+        "executive_summary": "Research summary.",
+        "findings": [
+            ReportFinding(
+                heading="Automation",
+                content="AI agents can automate tasks.",
+                source_ids=["source-1"],
+            )
+        ],
+        "limitations": [],
+        "conclusion": "Research conclusion.",
+    }
+
+    data[field] = value
+
+    with pytest.raises(ValidationError):
+        ResearchReport(**data)

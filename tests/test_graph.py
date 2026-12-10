@@ -56,7 +56,14 @@ def test_graph_execution():
         return_value=fake_response,
     ) as fake_search, patch(
         "research_agent.nodes.evaluator.get_llm",
-    ) as fake_llm:
+    ) as fake_llm, patch(
+        "research_agent.graph.reporter_node",
+        return_value={
+            "final_report": "# Test Research Report",
+            "report_path": "reports/test_report.md",
+            "llm_call_count": 3,
+        },
+    ) as fake_reporter:
 
         # Configure the mocked evaluator LLM response.
         fake_invoke = (
@@ -83,7 +90,7 @@ def test_graph_execution():
     assert result["research_tasks"][0].status == TaskStatus.COMPLETED
 
     # Verify resource consumption.
-    assert result["llm_call_count"] == 2
+    assert result["llm_call_count"] == 3
     assert result["search_call_count"] == 1
     assert result["iteration_count"] == 1
 
@@ -95,6 +102,12 @@ def test_graph_execution():
     assert result["evaluation"].is_sufficient is True
     assert result["termination_reason"] == "evidence_sufficient"
     assert result["errors"] == []
+
+    # Verify successful report generation.
+    fake_reporter.assert_called_once()
+
+    assert result["final_report"] == "# Test Research Report"
+    assert result["report_path"] == "reports/test_report.md"
 
 def test_graph_iterative_research():
     """Verify that the agent performs additional research automatically."""
@@ -165,7 +178,14 @@ def test_graph_iterative_research():
         side_effect=search_responses,
     ) as fake_search, patch(
         "research_agent.nodes.evaluator.get_llm",
-    ) as fake_llm:
+    ) as fake_llm, patch(
+        "research_agent.graph.reporter_node",
+        return_value={
+            "final_report": "# Iterative Research Report",
+            "report_path": "reports/iterative_report.md",
+            "llm_call_count": 4,
+        },
+    ) as fake_reporter:
 
         # Return a different evaluation after each research round.
         fake_invoke = (
@@ -197,7 +217,7 @@ def test_graph_iterative_research():
     # Verify resource consumption across both rounds.
     assert result["iteration_count"] == 2
     assert result["search_call_count"] == 2
-    assert result["llm_call_count"] == 3
+    assert result["llm_call_count"] == 4
 
     # Verify that evidence from both rounds is preserved.
     assert len(result["evidence"]) == 2
@@ -214,6 +234,12 @@ def test_graph_iterative_research():
     assert result["evaluation"].critical_missing_information == []
     assert result["termination_reason"] == "evidence_sufficient"
     assert result["errors"] == []
+
+    # Verify report generation after iterative research.
+    fake_reporter.assert_called_once()
+    
+    assert result["final_report"] == "# Iterative Research Report"
+    assert result["report_path"] == "reports/iterative_report.md"
 
 def test_graph_iteration_limit():
     """Verify that research stops when the iteration limit is reached."""
@@ -263,7 +289,14 @@ def test_graph_iteration_limit():
         "research_agent.nodes.evaluator.get_llm",
     ) as fake_llm, patch(
         "research_agent.routing.get_settings",
-    ) as fake_settings:
+    ) as fake_settings, patch(
+        "research_agent.graph.reporter_node",
+        return_value={
+            "final_report": "# Incomplete Research Report",
+            "report_path": "reports/incomplete_report.md",
+            "llm_call_count": 4,
+        },
+    ) as fake_reporter:
 
         # Allow a maximum of two research rounds.
         fake_settings.return_value.max_iterations = 2
@@ -288,7 +321,7 @@ def test_graph_iteration_limit():
 
     # Verify resource consumption.
     assert result["search_call_count"] == 2
-    assert result["llm_call_count"] == 3
+    assert result["llm_call_count"] == 4
 
     # Verify that unresolved information is preserved.
     assert result["evaluation"].is_sufficient is False
@@ -298,3 +331,9 @@ def test_graph_iteration_limit():
 
     # Verify that the iteration limit overrides further research.
     assert result["termination_reason"] == "iteration_limit_reached"
+
+    # Verify report generation despite incomplete research.
+    fake_reporter.assert_called_once()
+    
+    assert result["final_report"] == "# Incomplete Research Report"
+    assert result["report_path"] == "reports/incomplete_report.md"

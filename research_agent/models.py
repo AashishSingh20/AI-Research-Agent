@@ -78,3 +78,18 @@ class ResearchPlan(BaseModel):
         max_length=5,
     )
 
+class ReportFinding(BaseModel):
+    """Represent an individual research finding with supporting sources."""
+
+    heading: NonEmptyString
+    content: NonEmptyString
+    source_ids: list[NonEmptyString] = Field(min_length=1)  
+
+class ResearchReport(BaseModel):
+    """Represent a structured research report."""
+
+    title: NonEmptyString
+    executive_summary: NonEmptyString
+    findings: list[ReportFinding] = Field(min_length=1)
+    limitations: list[NonEmptyString]
+    conclusion: NonEmptyString

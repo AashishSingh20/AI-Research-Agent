@@ -5,6 +5,7 @@ from research_agent.state import ResearchState
 from research_agent.tools.llm import get_llm
 
 from research_agent.config import get_settings
+from research_agent.utils.context import prepare_evidence_context
 
 # Instructions for evaluating evidence quality, research coverage,
 # and the completeness of critical research requirements.
@@ -108,11 +109,11 @@ def evaluator_node(state: ResearchState) -> dict:
         indent=2,
     )
 
-    # Convert collected evidence into JSON.
+    # Prepare compact evidence for LLM evaluation.
     evidence = json.dumps(
-        [item.model_dump(mode="json")
-         for item in state["evidence"]],
-        indent=2,
+        prepare_evidence_context(state["evidence"]),
+        separators=(",", ":"),
+        ensure_ascii=False,
     )
 
     # Prepare the evaluation prompt.
