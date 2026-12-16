@@ -32,7 +32,7 @@ def get_search_client() -> TavilyClient:
     # Create and return the Tavily client.
     return TavilyClient(api_key=api_key)
 
-def search_web(query: str) -> dict:
+def search_web(query: str, timeout: float | None = None):
     """Search the web using Tavily and return the response."""
 
     # Reject empty or whitespace-only search queries.
@@ -50,7 +50,7 @@ def search_web(query: str) -> dict:
         query=query,
         search_depth="basic",
         max_results=settings.max_results_per_search,
-        timeout=settings.search_timeout,
+        timeout=settings.search_timeout if timeout is None else timeout,
         include_answer=False,
         include_raw_content=False,
     )

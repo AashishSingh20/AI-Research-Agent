@@ -1,25 +1,34 @@
 import json
 
-from time import monotonic
-
 from research_agent.config import PROJECT_ROOT, get_settings
 from research_agent.models import ResearchReport
 from research_agent.state import ResearchState
 from research_agent.tools.llm import get_llm
 from research_agent.utils.retry import invoke_with_retry
+from research_agent.utils.logger import get_logger
 
 from datetime import datetime
-from pathlib import Path
 from uuid import uuid4
 
-from research_agent.utils.context import prepare_evidence_context
+from research_agent.utils.context import (
+    EvidenceContext,
+    optimize_evidence_context,
+)
 
+from research_agent.utils.budget import (
+    BudgetExceededError,
+    get_remaining_time,
+    get_remaining_llm_calls,
+)
 from research_agent.utils.citations import (
     build_evidence_map,
     validate_citations,
     build_citation_map,
     build_references,
 )
+
+# Create a logger for the reporter module.
+logger = get_logger(__name__)
 
 REPORTER_PROMPT = """
 You are a professional research analyst.
@@ -35,6 +44,15 @@ Research rules:
 - Distinguish established findings from uncertainty.
 - Keep the summary and conclusion consistent with findings.
 
+Context management rules:
+- Use only evidence included in the supplied research context.
+- Cite only source IDs present in the supplied evidence.
+- Some collected evidence may have been omitted or shortened.
+- Acknowledge important limitations caused by context optimization.
+- Treat evaluation results as guidance, not independent evidence.
+- Do not make claims based solely on omitted evidence or
+  unsupported evaluation conclusions.
+
 Output length rules:
 - Executive summary: maximum 100 words.
 - Generate 3 to 6 focused findings.
@@ -47,14 +65,34 @@ Output length rules:
 Return only the required structured output.
 """
 
-def prepare_report_context(state: ResearchState) -> str:
+
+def prepare_report_context(
+    state: ResearchState,
+    optimized_context: EvidenceContext | None = None,
+) -> str:
     """Prepare compact research data for report generation."""
+
+    # Prepare optimized evidence if it was not supplied.
+    if optimized_context is None:
+        settings = get_settings()
+
+        optimized_context = optimize_evidence_context(
+            evidence=state["evidence"],
+            research_tasks=state["research_tasks"],
+            max_content_length=settings.max_evidence_content_length,
+            max_context_chars=settings.max_evidence_context_chars,
+        )
 
     context = {
         "question": state["question"],
-        "evidence": prepare_evidence_context(
-            state["evidence"]
-        ),
+        "evidence": optimized_context.evidence,
+        "context_statistics": {
+            "total_evidence": optimized_context.total_count,
+            "included_evidence": optimized_context.included_count,
+            "omitted_evidence": optimized_context.omitted_count,
+            "truncated_evidence": optimized_context.truncated_count,
+            "context_characters": optimized_context.character_count,
+        },
         "evaluation": (
             state["evaluation"].model_dump(mode="json")
             if state["evaluation"] is not None
@@ -74,17 +112,22 @@ def get_report_blocking_reason(
 ) -> str | None:
     """Identify why LLM report generation cannot proceed."""
 
-    settings = get_settings()
-
+    # Report generation requires collected evidence.
     if not state["evidence"]:
         return "No evidence was collected."
 
-    if state["llm_call_count"] >= settings.max_llm_calls:
+    # Allow the reporter to use reserved LLM calls.
+    if get_remaining_llm_calls(
+        state["llm_call_count"],
+        reserve_for_report=False,
+    ) <= 0:
         return "LLM call budget exhausted."
 
-    elapsed_time = monotonic() - state["start_time"]
-
-    if elapsed_time >= settings.max_execution_time:
+    # Allow the reporter to use reserved execution time.
+    if get_remaining_time(
+        state["start_time"],
+        reserve_for_report=False,
+    ) <= 0:
         return "Execution time limit reached."
 
     return None
@@ -132,9 +175,23 @@ def build_evaluation_section(
         sections.append("Evidence evaluation is unavailable.")
         return sections
 
+    # Coverage is an estimate based on the supplied evidence context.
     sections.append(
         f"**Estimated coverage:** {evaluation.coverage_score:.0%}"
     )
+
+    sections.append(
+        "Coverage is an evaluator estimate based on the "
+        "evidence supplied during evaluation, not an "
+        "independently verified accuracy measurement."
+    )
+
+    # Include evaluation reasoning and context limitations.
+    if evaluation.reasoning:
+        sections.extend([
+            "### Evaluation Reasoning",
+            evaluation.reasoning,
+        ])
 
     categories = {
         "Missing Information": evaluation.missing_information,
@@ -155,10 +212,24 @@ def build_evaluation_section(
 def format_report(
     report: ResearchReport,
     state: ResearchState,
+    optimized_context: EvidenceContext | None = None,
 ) -> str:
     """Convert a structured research report into Markdown."""
 
     evidence_map = build_evidence_map(state["evidence"])
+
+    # Restrict citations to evidence actually supplied to the LLM.
+    if optimized_context is not None:
+        included_ids = {
+            item["source_id"]
+            for item in optimized_context.evidence
+        }
+
+        evidence_map = {
+            source_id: item
+            for source_id, item in evidence_map.items()
+            if source_id in included_ids
+        }
 
     validate_citations(report, evidence_map)
 
@@ -199,11 +270,23 @@ def format_report(
     sections.extend(build_evaluation_section(state))
     sections.append("## Limitations")
 
-    if report.limitations:
-        sections.extend(
-            f"- {limitation}"
-            for limitation in report.limitations
-        )
+    # Copy limitations without modifying the generated report.
+    limitations = list(report.limitations)
+
+    # Disclose evidence omitted or shortened during preparation.
+    if optimized_context is not None:
+        if optimized_context.omitted_count or optimized_context.truncated_count:
+            limitations.append(
+                f"Report generation used "
+                f"{optimized_context.included_count} of "
+                f"{optimized_context.total_count} collected sources. "
+                f"{optimized_context.omitted_count} sources were "
+                f"omitted and {optimized_context.truncated_count} "
+                f"included sources were shortened."
+            )
+
+    if limitations:
+        sections.extend(f"- {limitation}" for limitation in limitations)
     else:
         sections.append("No limitations reported.")
 
@@ -280,12 +363,23 @@ def save_report(report: str) -> str:
 def reporter_node(state: ResearchState) -> dict:
     """Generate the final research report."""
 
+    logger.info(
+        "Report generation started. Available evidence: %d",
+        len(state["evidence"]),
+    )
+
     llm_call_count = state["llm_call_count"]
     errors = list(state["errors"])
 
     blocking_reason = get_report_blocking_reason(state)
 
     if blocking_reason is not None:
+
+        logger.warning(
+            "Using fallback report. Reason: %s",
+            blocking_reason,
+        )
+
         final_report = generate_fallback_report(
             state,
             blocking_reason,
@@ -293,33 +387,114 @@ def reporter_node(state: ResearchState) -> dict:
 
     else:
         try:
-            context = prepare_report_context(state)
-            generator = get_report_generator()
+            # Load configured context limits.
+            settings = get_settings()
 
+            # Prepare evidence once for generation and citation validation.
+            optimized_context = optimize_evidence_context(
+                evidence=state["evidence"],
+                research_tasks=state["research_tasks"],
+                max_content_length=settings.max_evidence_content_length,
+                max_context_chars=settings.max_evidence_context_chars,
+            )
+
+            logger.info(
+                "Report evidence context prepared. Total: %d, "
+                "Included: %d, Omitted: %d, Truncated: %d, "
+                "Characters: %d",
+                optimized_context.total_count,
+                optimized_context.included_count,
+                optimized_context.omitted_count,
+                optimized_context.truncated_count,
+                optimized_context.character_count,
+            )
+
+            context = prepare_report_context(
+                state,
+                optimized_context=optimized_context,
+            )
+
+            logger.debug(
+                "Report context prepared. Characters: %d",
+                len(context),
+            )
+
+            # Check resources again after context preparation.
             blocking_reason = get_report_blocking_reason(state)
 
+            if not optimized_context.evidence:
+                blocking_reason = "No evidence fits the report context budget."
+
             if blocking_reason is not None:
+
+                logger.warning(
+                    "Using fallback report. Reason: %s",
+                    blocking_reason,
+                )
+
                 final_report = generate_fallback_report(
                     state,
                     blocking_reason,
                 )
+
             else:
+
+                generator = get_report_generator()
+
+                logger.info(
+                    "Requesting structured report generation"
+                )
+
                 report, llm_call_count, error = invoke_with_retry(
                     generator=generator,
                     prompt=f"{REPORTER_PROMPT}\n\nResearch context:\n{context}",
                     llm_call_count=llm_call_count,
                     start_time=state["start_time"],
                 )
-                
+
                 if error is not None:
                     raise error
-                
-                final_report = format_report(report, state)
+
+                logger.debug(
+                    "Structured report received. Validating citations"
+                )
+
+                final_report = format_report(
+                    report,
+                    state,
+                    optimized_context=optimized_context,
+                )
+
+                logger.info(
+                    "Structured report formatted and citation IDs validated"
+                )
+        except BudgetExceededError as exc:
+
+            # Budget exhaustion is controlled termination,
+            # not an API failure.
+            logger.warning(
+                "Report generation blocked. Reason: %s",
+                exc.reason,
+            )
+
+            # Generate a report without another LLM request.
+            final_report = generate_fallback_report(
+                state,
+                exc.reason,
+            )
 
         except Exception as exc:
+
+            logger.error(
+                "Structured report generation failed. Error type: %s",
+                type(exc).__name__,
+            )
+
             errors.append(
                 f"Reporter failed: {type(exc).__name__}"
             )
+
+            logger.warning("Activating fallback report generation")
 
             final_report = generate_fallback_report(
                 state,
@@ -331,10 +506,26 @@ def reporter_node(state: ResearchState) -> dict:
     try:
         report_path = save_report(final_report)
 
+        logger.info("Report saved successfully")
+
     except OSError as exc:
+
+        logger.error(
+            "Report storage failed. Error type: %s",
+            type(exc).__name__,
+        )
+
         errors.append(
             f"Report storage failed: {type(exc).__name__}"
         )
+
+    logger.info(
+        "Report generation finished. Report characters: %d, "
+        "Total LLM calls: %d, Total recorded errors: %d",
+        len(final_report),
+        llm_call_count,
+        len(errors),
+    )
 
     return {
         "final_report": final_report,

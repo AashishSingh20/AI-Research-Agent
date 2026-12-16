@@ -20,3 +20,9 @@ dist/
 
 # Generated research reports
 /reports/
+
+# Test coverage artifacts
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml

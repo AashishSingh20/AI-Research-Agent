@@ -12,6 +12,6 @@ def get_llm() -> ChatGroq:
         model=settings.groq_model,
         api_key=settings.groq_api_key,
         temperature=0.0,
-        timeout=30.0,
+        timeout=settings.llm_timeout,
         max_retries=0,
     )

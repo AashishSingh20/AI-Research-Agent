@@ -4,9 +4,21 @@ from research_agent.models import EvaluationResult
 from research_agent.state import ResearchState
 from research_agent.tools.llm import get_llm
 
+from research_agent.utils.logger import get_logger
+from research_agent.utils.retry import invoke_with_retry
+from research_agent.utils.budget import BudgetExceededError
 from research_agent.config import get_settings
-from research_agent.utils.context import prepare_evidence_context
 
+from research_agent.utils.context import (
+    optimize_evidence_context,
+    serialize_evidence,
+)
+
+from research_agent.utils.budget import (
+    get_research_llm_blocking_reason,
+)
+
+logger = get_logger(__name__)
 # Instructions for evaluating evidence quality, research coverage,
 # and the completeness of critical research requirements.
 EVALUATOR_PROMPT = """
@@ -45,6 +57,20 @@ Research continuation rules:
   is sufficient.
 - Explain the reasoning behind your evaluation.
 
+Context management rules:
+- The supplied evidence may represent only a subset of collected evidence.
+- Some evidence content may have been shortened.
+- Estimate coverage using only the evidence actually supplied.
+- Do not assume omitted evidence supports or contradicts any claim.
+- Distinguish unsupported requirements from information that
+  may exist outside the supplied context.
+- Acknowledge context limitations in your evaluation reasoning.
+- Do not assume that missing information requires another search
+  when evidence has been omitted or shortened.
+
+Context preparation statistics:
+{context_statistics}
+
 Research question:
 {question}
 
@@ -58,18 +84,25 @@ Collected evidence:
 def evaluator_node(state: ResearchState) -> dict:
     """Evaluate the collected research evidence."""
 
+    logger.info(
+        "Evidence evaluation started. Total evidence: %d",
+        len(state["evidence"]),
+    )
+
     # Handle cases where no evidence was collected.
     if not state["evidence"]:
 
-        # Identify critical research objectives that remain unsupported.
+        logger.warning(
+            "No evidence collected. Skipping LLM evaluation"
+        )
+
+        # Identify unsupported critical research objectives.
         critical_gaps = [
             task.objective
             for task in state["research_tasks"]
             if task.is_critical
         ]
 
-        # If no critical tasks exist, treat the original
-        # research question as the critical missing requirement.
         if not critical_gaps:
             critical_gaps = [state["question"]]
 
@@ -86,34 +119,116 @@ def evaluator_node(state: ResearchState) -> dict:
             ),
         }
 
-    # Load application settings.
-    settings = get_settings()
+    # Check available resources before initializing the LLM.
+    blocking_reason = get_research_llm_blocking_reason(
+        start_time=state["start_time"],
+        llm_call_count=state["llm_call_count"],
+    )
 
-    # Check whether the LLM budget is exhausted.
-    if state["llm_call_count"] >= settings.max_llm_calls:
+    # Skip evaluation if the research budget is exhausted.
+    if blocking_reason is not None:
+
+        logger.warning(
+            "Evaluation skipped. Reason: %s",
+            blocking_reason,
+        )
+
         return {
             "evaluation": None,
-            "termination_reason": "llm_budget_exhausted",
+            "termination_reason": (
+                state["termination_reason"] or blocking_reason
+            ),
         }
 
-    # Create an LLM with structured output.
-    llm = get_llm().with_structured_output(
-        EvaluationResult,
-        method="json_schema",
-    )
+    # Initialize the LLM and configure structured output.
+    try:
+        llm = get_llm().with_structured_output(
+            EvaluationResult,
+            method="json_schema",
+        )
+    
+    except Exception as exc:
+    
+        logger.error(
+            "Evaluator initialization failed. Error type: %s",
+            type(exc).__name__,
+        )
+    
+        # Preserve existing errors without modifying input state.
+        errors = list(state["errors"])
+    
+        errors.append(
+            f"Evaluator initialization failed: {type(exc).__name__}"
+        )
+    
+        # Return controlled failure without consuming an LLM attempt.
+        return {
+            "evaluation": None,
+            "errors": errors,
+            "llm_call_count": state["llm_call_count"],
+            "termination_reason": (
+                state["termination_reason"] or "evaluation_failed"
+            ),
+        }
 
     # Convert research tasks into JSON.
     tasks = json.dumps(
-        [task.model_dump(mode="json")
-         for task in state["research_tasks"]],
+        [
+            task.model_dump(mode="json")
+            for task in state["research_tasks"]
+        ],
         indent=2,
     )
 
-    # Prepare compact evidence for LLM evaluation.
-    evidence = json.dumps(
-        prepare_evidence_context(state["evidence"]),
+    # Load configured evidence context limits.
+    settings = get_settings()
+
+    # Select and prepare evidence within the context budget.
+    context = optimize_evidence_context(
+        evidence=state["evidence"],
+        research_tasks=state["research_tasks"],
+        max_content_length=settings.max_evidence_content_length,
+        max_context_chars=settings.max_evidence_context_chars,
+    )
+
+    # Record context preparation statistics for observability.
+    logger.info(
+        "Evaluation context prepared. Total: %d, Included: %d, "
+        "Omitted: %d, Truncated: %d, Characters: %d",
+        context.total_count,
+        context.included_count,
+        context.omitted_count,
+        context.truncated_count,
+        context.character_count,
+    )
+
+    # Avoid calling the LLM when no evidence fits the context.
+    if not context.evidence:
+        logger.warning(
+            "Evaluation skipped. No evidence fits the context budget."
+        )
+
+        return {
+            "evaluation": None,
+            "termination_reason": (
+                state["termination_reason"]
+                or "evidence_context_exhausted"
+            ),
+        }
+
+    # Serialize only the selected evidence.
+    evidence = serialize_evidence(context.evidence)
+
+    # Inform the evaluator about context limitations.
+    context_statistics = json.dumps(
+        {
+            "total_evidence": context.total_count,
+            "included_evidence": context.included_count,
+            "omitted_evidence": context.omitted_count,
+            "truncated_evidence": context.truncated_count,
+            "context_characters": context.character_count,
+        },
         separators=(",", ":"),
-        ensure_ascii=False,
     )
 
     # Prepare the evaluation prompt.
@@ -121,37 +236,108 @@ def evaluator_node(state: ResearchState) -> dict:
         question=state["question"],
         tasks=tasks,
         evidence=evidence,
+        context_statistics=context_statistics,
     )
 
-    # Count the LLM attempt before making the request.
-    llm_call_count = state["llm_call_count"] + 1
+    # Request evidence evaluation using controlled retries.
+    logger.debug("Sending evaluation request to LLM")
 
-    try:
-        # Request an evaluation from the LLM.
-        evaluation = llm.invoke(prompt)
+    evaluation, llm_call_count, error = invoke_with_retry(
+        generator=llm,
+        prompt=prompt,
+        llm_call_count=state["llm_call_count"],
+        start_time=state["start_time"],
+        reserve_for_report=True,
+    )
 
-    except Exception as exc:
-        # Copy existing errors.
+    # Handle budget exhaustion without recording an API failure.
+    if isinstance(error, BudgetExceededError):
+
+        logger.warning(
+            "Evaluation stopped. Reason: %s",
+            error.reason,
+        )
+
+        return {
+            "evaluation": None,
+            "llm_call_count": llm_call_count,
+            "termination_reason": (
+                state["termination_reason"] or error.reason
+            ),
+        }
+
+    # Handle unsuccessful evaluation without crashing the workflow.
+    if error is not None or evaluation is None:
+
+        error_type = (
+            type(error).__name__
+            if error is not None
+            else "EmptyResponse"
+        )
+
+        logger.error(
+            "Evidence evaluation failed. Error type: %s",
+            error_type,
+        )
+
+        # Copy existing errors without modifying the input state.
         errors = list(state["errors"])
 
-        # Record the failure.
         errors.append(
-            f"Evaluation failed ({type(exc).__name__})"
+            f"Evaluation failed ({error_type})"
         )
 
         return {
             "evaluation": None,
             "errors": errors,
             "llm_call_count": llm_call_count,
-            "termination_reason": "evaluation_failed",
+            "termination_reason": (
+                state["termination_reason"] or "evaluation_failed"
+            ),
         }
-    
+
     # Prevent premature termination when critical information
-    # is missing, even if the LLM considers the evidence sufficient.
+    # is missing.
     if evaluation.critical_missing_information:
+
+        logger.warning(
+            "Critical information missing. Critical gaps: %d",
+            len(evaluation.critical_missing_information),
+        )
+
         evaluation = evaluation.model_copy(
             update={"is_sufficient": False}
         )
+        # Preserve context limitations independently of LLM compliance.
+    if context.omitted_count or context.truncated_count:
+        limitation = (
+            f"Coverage was estimated using "
+            f"{context.included_count} of "
+            f"{context.total_count} collected sources. "
+            f"{context.omitted_count} sources were omitted and "
+            f"{context.truncated_count} included sources were "
+            f"shortened during context preparation."
+        )
+
+        evaluation = evaluation.model_copy(
+            update={
+                "reasoning": (
+                    f"{evaluation.reasoning}\n\n{limitation}"
+                )
+            }
+        )
+        
+    logger.info(
+        "Evaluation completed. Estimated coverage: %.1f%%, "
+        "Sufficient: %s, Missing information: %d, "
+        "Critical gaps: %d, Conflicts: %d, Suggested queries: %d",
+        evaluation.coverage_score * 100,
+        evaluation.is_sufficient,
+        len(evaluation.missing_information),
+        len(evaluation.critical_missing_information),
+        len(evaluation.conflicting_information),
+        len(evaluation.suggested_queries),
+    )
 
     # Return updated research state.
     return {

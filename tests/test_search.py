@@ -225,3 +225,44 @@ def test_empty_search_query(query):
 
         # Verify that no search client is requested.
         mock_client.assert_not_called()
+
+
+@pytest.mark.parametrize("timeout", [15.0, 5.0, 0.5])
+def test_search_web_custom_timeout(timeout):
+    """Verify that a custom timeout overrides the default timeout."""
+
+    fake_response = {"results": []}
+
+    with (
+        patch(
+            "research_agent.tools.search.get_settings"
+        ) as mock_settings,
+        patch(
+            "research_agent.tools.search.get_search_client"
+        ) as mock_client,
+    ):
+        # Configure the default search settings.
+        mock_settings.return_value.max_results_per_search = 5
+        mock_settings.return_value.search_timeout = 30
+
+        # Simulate a successful Tavily response.
+        mock_client.return_value.search.return_value = fake_response
+
+        # Execute the search with a custom timeout.
+        response = search_web(
+            "What is Agentic AI?",
+            timeout=timeout,
+        )
+
+        # Verify that Tavily receives the custom timeout.
+        mock_client.return_value.search.assert_called_once_with(
+            query="What is Agentic AI?",
+            search_depth="basic",
+            max_results=5,
+            timeout=timeout,
+            include_answer=False,
+            include_raw_content=False,
+        )
+
+        # Verify that the response is preserved.
+        assert response == fake_response

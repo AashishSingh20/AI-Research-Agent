@@ -8,6 +8,8 @@ from research_agent.models import (
 )
 from research_agent.state import initialize_state
 
+import pytest
+from research_agent.config import Settings
 
 def test_graph_execution():
     """Verify that research stops when sufficient evidence is collected."""
@@ -78,7 +80,7 @@ def test_graph_execution():
 
     # Verify that each component executed exactly once.
     fake_planner.assert_called_once()
-    fake_search.assert_called_once_with("RAG architecture")
+    fake_search.assert_called_once_with("RAG architecture", timeout=30)
     fake_invoke.assert_called_once()
 
     # Verify that the original research question is preserved.
@@ -337,3 +339,317 @@ def test_graph_iteration_limit():
     
     assert result["final_report"] == "# Incomplete Research Report"
     assert result["report_path"] == "reports/incomplete_report.md"
+
+def test_graph_planner_failure():
+    """Verify that failed planning skips unnecessary research nodes."""
+
+    state = initialize_state("What is RAG?")
+
+    # Simulate a failed planner.
+    with patch(
+        "research_agent.graph.planner_node",
+        return_value={
+            "research_tasks": [],
+            "llm_call_count": 1,
+            "errors": ["Research planning failed: Exception"],
+            "termination_reason": "planning_failed",
+        },
+    ) as fake_planner, patch(
+        "research_agent.graph.researcher_node",
+    ) as fake_researcher, patch(
+        "research_agent.graph.evaluator_node",
+    ) as fake_evaluator, patch(
+        "research_agent.graph.follow_up_node",
+    ) as fake_follow_up, patch(
+        "research_agent.graph.reporter_node",
+        return_value={
+            "final_report": "# Fallback Research Report",
+            "report_path": "reports/fallback_report.md",
+        },
+    ) as fake_reporter:
+
+        # Build and execute the graph.
+        graph = build_graph()
+        result = graph.invoke(state)
+
+    # Verify that planning was attempted.
+    fake_planner.assert_called_once()
+
+    # Verify that unnecessary nodes were skipped.
+    fake_researcher.assert_not_called()
+    fake_evaluator.assert_not_called()
+    fake_follow_up.assert_not_called()
+
+    # Verify that the reporter was executed.
+    fake_reporter.assert_called_once()
+
+    # Verify resource consumption.
+    assert result["llm_call_count"] == 1
+    assert result["search_call_count"] == 0
+    assert result["iteration_count"] == 0
+
+    # Verify that failure information is preserved.
+    assert result["termination_reason"] == "planning_failed"
+    assert len(result["errors"]) == 1
+    assert result["research_tasks"] == []
+    assert result["evidence"] == []
+
+    # Verify the report output.
+    assert result["final_report"] == "# Fallback Research Report"
+    assert result["report_path"] == "reports/fallback_report.md"
+
+
+@pytest.mark.parametrize(
+    "elapsed_time, search_calls, llm_calls, expected_reason",
+    [
+        (100, 15, 2, "search_budget_exhausted"),
+        (100, 1, 19, "research_llm_budget_exhausted"),
+        (100, 1, 20, "llm_budget_exhausted"),
+        (270, 1, 2, "research_time_budget_exhausted"),
+        (300, 1, 2, "execution_time_exceeded"),
+    ],
+)
+def test_graph_budget_termination(
+    monkeypatch,
+    elapsed_time,
+    search_calls,
+    llm_calls,
+    expected_reason,
+):
+    """Verify that exhausted budgets route execution to the reporter."""
+
+    # Configure predictable execution limits.
+    settings = Settings(
+        _env_file=None,
+        groq_api_key="test-groq-key",
+        tavily_api_key="test-tavily-key",
+        max_execution_time=300,
+        max_iterations=3,
+        max_search_calls=15,
+        max_llm_calls=20,
+        report_time_reserve=30,
+        report_llm_reserve=1,
+    )
+
+    state = initialize_state("What is Agentic AI?")
+    state["start_time"] = 1000.0
+
+    initial_task = ResearchTask(
+        query="Agentic AI definition",
+        objective="Understand Agentic AI",
+    )
+
+    # Simulate an evaluation requesting additional research.
+    evaluation = EvaluationResult(
+        is_sufficient=False,
+        coverage_score=0.4,
+        missing_information=["Security risks"],
+        critical_missing_information=["Security risks"],
+        conflicting_information=[],
+        suggested_queries=["Agentic AI security risks"],
+        reasoning="Additional research is required.",
+    )
+
+    # Ensure routing and budget utilities use identical settings.
+    for module in ("routing", "utils.budget"):
+        monkeypatch.setattr(
+            f"research_agent.{module}.get_settings",
+            lambda: settings,
+        )
+
+    # Simulate elapsed execution time.
+    for module in ("routing", "utils.budget"):
+        monkeypatch.setattr(
+            f"research_agent.{module}.monotonic",
+            lambda: 1000.0 + elapsed_time,
+        )
+
+    # Simulate node outputs while preserving actual graph routing.
+    with (
+        patch(
+            "research_agent.graph.planner_node",
+            return_value={
+                "research_tasks": [initial_task],
+                "llm_call_count": 1,
+            },
+        ) as fake_planner,
+        patch(
+            "research_agent.graph.researcher_node",
+            return_value={
+                "research_tasks": [
+                    initial_task.model_copy(
+                        update={"status": TaskStatus.COMPLETED}
+                    )
+                ],
+                "search_call_count": search_calls,
+                "iteration_count": 1,
+            },
+        ) as fake_researcher,
+        patch(
+            "research_agent.graph.evaluator_node",
+            return_value={
+                "evaluation": evaluation,
+                "llm_call_count": llm_calls,
+            },
+        ) as fake_evaluator,
+        patch(
+            "research_agent.graph.follow_up_node",
+        ) as fake_follow_up,
+        patch(
+            "research_agent.graph.reporter_node",
+            return_value={
+                "final_report": "# Incomplete Research Report",
+            },
+        ) as fake_reporter,
+    ):
+        # Build and execute the actual LangGraph workflow.
+        graph = build_graph()
+        result = graph.invoke(state)
+
+        # Verify that the initial research round executed.
+        fake_planner.assert_called_once()
+        fake_researcher.assert_called_once()
+        fake_evaluator.assert_called_once()
+
+        # Additional research must not be scheduled.
+        fake_follow_up.assert_not_called()
+
+        # Execution must reach the reporter.
+        fake_reporter.assert_called_once()
+
+    # Verify that the correct termination reason is preserved.
+    assert result["termination_reason"] == expected_reason
+
+    # Verify that resource counters remain accurate.
+    assert result["iteration_count"] == 1
+    assert result["search_call_count"] == search_calls
+    assert result["llm_call_count"] == llm_calls
+
+    # Verify that unresolved information is preserved.
+    assert result["evaluation"].is_sufficient is False
+    assert result["evaluation"].critical_missing_information == [
+        "Security risks"
+    ]
+
+    # Verify that the reporter output reaches the final state.
+    assert result["final_report"] == "# Incomplete Research Report"
+
+
+def test_graph_budget_expires_during_follow_up(monkeypatch):
+    """Verify reporter routing when the budget expires during follow-up."""
+
+    settings = Settings(
+        _env_file=None,
+        groq_api_key="test-groq-key",
+        tavily_api_key="test-tavily-key",
+        max_execution_time=300,
+        max_iterations=3,
+        max_search_calls=15,
+        max_llm_calls=20,
+        report_time_reserve=30,
+        report_llm_reserve=1,
+    )
+
+    state = initialize_state("What is Agentic AI?")
+    state["start_time"] = 1000.0
+
+    initial_task = ResearchTask(
+        query="Agentic AI definition",
+        objective="Understand Agentic AI",
+        status=TaskStatus.COMPLETED,
+    )
+
+    evaluation = EvaluationResult(
+        is_sufficient=False,
+        coverage_score=0.4,
+        missing_information=["Security risks"],
+        conflicting_information=[],
+        suggested_queries=["Agentic AI security risks"],
+        reasoning="Additional research is required.",
+    )
+
+    # Initially, 10 seconds of research time remain.
+    current_time = 1260.0
+
+    for module in ("routing", "utils.budget"):
+        monkeypatch.setattr(
+            f"research_agent.{module}.get_settings",
+            lambda: settings,
+        )
+
+        monkeypatch.setattr(
+            f"research_agent.{module}.monotonic",
+            lambda: current_time,
+        )
+
+    # Import the actual follow-up implementation.
+    from research_agent.nodes.follow_up import follow_up_node
+
+    def delayed_follow_up(state):
+        nonlocal current_time
+
+        # Simulate a delay before follow-up execution.
+        current_time = 1270.0
+
+        # Execute the actual follow-up node.
+        return follow_up_node(state)
+
+    with (
+        patch(
+            "research_agent.graph.planner_node",
+            return_value={
+                "research_tasks": [initial_task],
+                "llm_call_count": 1,
+            },
+        ),
+        patch(
+            "research_agent.graph.researcher_node",
+            return_value={
+                "search_call_count": 1,
+                "iteration_count": 1,
+            },
+        ) as fake_researcher,
+        patch(
+            "research_agent.graph.evaluator_node",
+            return_value={
+                "evaluation": evaluation,
+                "llm_call_count": 2,
+            },
+        ),
+        patch(
+            "research_agent.graph.follow_up_node",
+            side_effect=delayed_follow_up,
+        ) as fake_follow_up,
+        patch(
+            "research_agent.graph.reporter_node",
+            return_value={
+                "final_report": "# Incomplete Research Report",
+            },
+        ) as fake_reporter,
+    ):
+        graph = build_graph()
+        result = graph.invoke(state)
+
+        # Follow-up must execute exactly once.
+        fake_follow_up.assert_called_once()
+
+        # A second research round must not execute.
+        fake_researcher.assert_called_once()
+
+        # Execution must reach the reporter.
+        fake_reporter.assert_called_once()
+
+    assert (
+        result["termination_reason"]
+        == "research_time_budget_exhausted"
+    )
+
+    # No additional research tasks should be created.
+    assert len(result["research_tasks"]) == 1
+
+    # Resource counters must remain unchanged.
+    assert result["iteration_count"] == 1
+    assert result["search_call_count"] == 1
+    assert result["llm_call_count"] == 2
+
+    assert result["final_report"] == "# Incomplete Research Report"

@@ -8,6 +8,7 @@ from research_agent.nodes.follow_up import follow_up_node
 from research_agent.nodes.reporter import reporter_node
 
 from research_agent.routing import (
+    route_after_planner,
     termination_check_node,
     route_after_termination_check,
     route_after_follow_up,
@@ -27,9 +28,18 @@ def build_graph():
 
     # Connect fixed edges.
     graph.add_edge(START, "planner")
-    graph.add_edge("planner", "researcher")
     graph.add_edge("researcher", "evaluator")
     graph.add_edge("evaluator", "termination_check")
+
+    # Decide whether planning succeeded.
+    graph.add_conditional_edges(
+        "planner",
+        route_after_planner,
+        {
+            "continue": "researcher",
+            "stop": "reporter",
+        },
+    )
 
     # Decide whether more research is needed.
     graph.add_conditional_edges(

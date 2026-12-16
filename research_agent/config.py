@@ -1,8 +1,9 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 # Field is used to define default values and validation rules.
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +19,11 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
     )
+    
+    # Logging configuration
+    log_level: Literal[
+        "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"
+    ] = "INFO"
 
     # API credentials
     groq_api_key: SecretStr
@@ -26,6 +32,9 @@ class Settings(BaseSettings):
 
     # LLM configuration
     groq_model: str = "openai/gpt-oss-20b"
+
+    # Maximum timeout for an individual LLM request.
+    llm_timeout: float = Field(default=30.0, gt=0, allow_inf_nan=False)
 
     # Search configuration
 
@@ -41,6 +50,35 @@ class Settings(BaseSettings):
     # ge=1 ensures that the timeout is always positive.
     search_timeout: int = Field(default=30, ge=1)
 
+        # Evidence context configuration
+
+    # Maximum characters retained from each evidence content.
+    max_evidence_content_length: int = Field(
+        default=800,
+        ge=1,
+    )
+
+    # Maximum combined characters in serialized evidence context,
+    # including evidence metadata and JSON formatting.
+    max_evidence_context_chars: int = Field(
+        default=24000,
+        ge=2,
+    )
+
+    # Retry configuration
+
+    # Maximum retries after the initial API attempt.
+    max_retries: int = Field(default=2, ge=0, le=5)
+
+    # Initial waiting time for temporary failures.
+    retry_base_delay: float = Field(default=1.0, gt=0)
+
+    # Maximum exponential backoff delay in seconds.
+    retry_max_delay: float = Field(default=60.0, gt=0)
+
+    # Maximum random delay added to exponential backoff.
+    retry_jitter: float = Field(default=1.0, ge=0)
+    
     # Research execution limits
 
     # Maximum number of LLM calls per research session.
@@ -52,6 +90,12 @@ class Settings(BaseSettings):
     # Maximum execution time in seconds.
     max_execution_time: int = Field(default=300, ge=1)
 
+    # Time reserved for final report generation.
+    report_time_reserve: int = Field(default=30, ge=0)
+
+    # LLM calls reserved for final report generation.
+    report_llm_reserve: int = Field(default=1, ge=0)
+
     @field_validator("groq_api_key")
     @classmethod
     def validate_groq_api_key(cls, value: SecretStr) -> SecretStr:
@@ -60,6 +104,33 @@ class Settings(BaseSettings):
             raise ValueError("GROQ_API_KEY must not be empty")
 
         return value
+
+    @model_validator(mode="after")
+    def validate_retry_settings(self) -> "Settings":
+        """Ensure retry configuration values are consistent."""
+
+        if self.retry_base_delay > self.retry_max_delay:
+            raise ValueError(
+                "retry_base_delay must not exceed retry_max_delay"
+            )
+
+        return self
+
+    @model_validator(mode="after")
+    def validate_execution_budget(self) -> "Settings":
+        """Ensure reserved resources leave room for research."""
+    
+        if self.report_time_reserve >= self.max_execution_time:
+            raise ValueError(
+                "report_time_reserve must be less than max_execution_time"
+            )
+    
+        if self.report_llm_reserve >= self.max_llm_calls:
+            raise ValueError(
+                "report_llm_reserve must be less than max_llm_calls"
+            )
+    
+        return self
 
 
 @lru_cache(maxsize=1)

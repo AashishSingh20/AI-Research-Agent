@@ -93,3 +93,43 @@ class ResearchReport(BaseModel):
     findings: list[ReportFinding] = Field(min_length=1)
     limitations: list[NonEmptyString]
     conclusion: NonEmptyString
+
+
+class ExecutionMetrics(BaseModel):
+    """Represent measurable results of a research execution."""
+
+    # Total execution duration in seconds.
+    duration_seconds: float = Field(ge=0.0)
+
+    # Research task statistics.
+    total_tasks: int = Field(ge=0)
+    completed_tasks: int = Field(ge=0)
+    failed_tasks: int = Field(ge=0)
+    pending_tasks: int = Field(ge=0)
+
+    # Evidence and resource usage.
+    evidence_count: int = Field(ge=0)
+    iteration_count: int = Field(ge=0)
+    llm_call_count: int = Field(ge=0)
+    search_call_count: int = Field(ge=0)
+
+    # Percentage of configured budgets consumed.
+    time_budget_used_percent: float = Field(ge=0.0)
+    iteration_budget_used_percent: float = Field(ge=0.0)
+    llm_budget_used_percent: float = Field(ge=0.0)
+    search_budget_used_percent: float = Field(ge=0.0)
+
+    # Research evaluation statistics.
+    coverage_score: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+    )
+
+    # Execution outcome.
+    termination_reason: str | None = None
+    error_count: int = Field(ge=0)
+
+    # Report availability and storage status.
+    report_generated: bool
+    report_saved: bool

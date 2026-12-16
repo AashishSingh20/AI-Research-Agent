@@ -12,6 +12,8 @@ from research_agent.models import (
 )
 
 from research_agent.state import initialize_state
+from research_agent.config import Settings
+from research_agent.utils.budget import BudgetExceededError
 
 from research_agent.nodes.reporter import (
     prepare_report_context,
@@ -125,7 +127,7 @@ def test_report_blocked_by_llm_budget(sample_state):
     """Verify that the LLM call limit is respected."""
 
     with patch(
-        "research_agent.nodes.reporter.get_settings"
+        "research_agent.utils.budget.get_settings"
     ) as fake_settings:
 
         fake_settings.return_value.max_llm_calls = 20
@@ -142,9 +144,9 @@ def test_report_blocked_by_execution_time(sample_state):
     """Verify that the execution time limit is respected."""
 
     with patch(
-        "research_agent.nodes.reporter.get_settings"
+        "research_agent.utils.budget.get_settings"
     ) as fake_settings, patch(
-        "research_agent.nodes.reporter.monotonic"
+        "research_agent.utils.budget.monotonic"
     ) as fake_time:
 
         fake_settings.return_value.max_llm_calls = 20
@@ -436,7 +438,7 @@ def test_reporter_node_budget_exhausted(sample_state, tmp_path):
         "research_agent.nodes.reporter.PROJECT_ROOT",
         tmp_path,
     ), patch(
-        "research_agent.nodes.reporter.get_settings"
+        "research_agent.utils.budget.get_settings"
     ) as fake_settings:
 
         fake_settings.return_value.max_llm_calls = 20
@@ -545,3 +547,211 @@ def test_reporter_recovers_from_rate_limit(
     assert Path(result["report_path"]).exists()
 
     mock_sleep.assert_called_once_with(3.0)
+
+def test_reporter_handles_budget_exception(
+    sample_state, tmp_path
+):
+    """Verify budget exhaustion does not record a false API failure."""
+
+    sample_state["llm_call_count"] = 5
+
+    with (
+        patch(
+            "research_agent.nodes.reporter.get_report_generator"
+        ) as fake_generator,
+        patch(
+            "research_agent.nodes.reporter.invoke_with_retry",
+            return_value=(
+                None,
+                5,
+                BudgetExceededError("execution_time_exceeded"),
+            ),
+        ),
+        patch(
+            "research_agent.nodes.reporter.PROJECT_ROOT",
+            tmp_path,
+        ),
+    ):
+        result = reporter_node(sample_state)
+
+    # No additional API request was made.
+    fake_generator.return_value.invoke.assert_not_called()
+
+    # Budget exhaustion must not increase the call count.
+    assert result["llm_call_count"] == 5
+
+    # Controlled termination is not an API failure.
+    assert result["errors"] == []
+
+    # Verify fallback generation and evidence preservation.
+    assert "# Partial Research Report" in result["final_report"]
+    assert "execution_time_exceeded" in result["final_report"]
+    assert "https://example.com/rag" in result["final_report"]
+
+    # Verify the original research termination reason is preserved.
+    assert "evidence_sufficient" in result["final_report"]
+
+    # Verify the fallback report was saved.
+    assert Path(result["report_path"]).is_file()
+
+
+def test_reporter_uses_reserved_resources(
+    sample_state, sample_report, tmp_path
+):
+    """Verify the reporter can consume reserved resources."""
+
+    settings = Settings(
+        _env_file=None,
+        groq_api_key="test-api-key",
+        max_llm_calls=20,
+        max_execution_time=300,
+        report_time_reserve=30,
+        report_llm_reserve=1,
+        llm_timeout=30.0,
+    )
+
+    sample_state["start_time"] = 0
+    sample_state["llm_call_count"] = 19
+
+    with (
+        patch(
+            "research_agent.utils.budget.get_settings",
+            return_value=settings,
+        ),
+        patch(
+            "research_agent.utils.retry.get_settings",
+            return_value=settings,
+        ),
+        patch(
+            "research_agent.utils.budget.monotonic",
+            return_value=285,
+        ),
+        patch(
+            "research_agent.nodes.reporter.get_report_generator"
+        ) as fake_generator,
+        patch(
+            "research_agent.nodes.reporter.PROJECT_ROOT",
+            tmp_path,
+        ),
+    ):
+        fake_generator.return_value.invoke.return_value = (
+            sample_report
+        )
+
+        result = reporter_node(sample_state)
+
+    # Verify the final reserved LLM call was consumed.
+    assert result["llm_call_count"] == 20
+    assert result["errors"] == []
+
+    # Verify successful structured report generation.
+    assert "# Understanding RAG" in result["final_report"]
+    assert "**Status:** Complete" in result["final_report"]
+
+    # Verify the request respected the remaining execution time.
+    fake_generator.return_value.invoke.assert_called_once()
+
+    assert (
+        fake_generator.return_value.invoke.call_args.kwargs["timeout"]
+        == 15.0
+    )
+
+    assert Path(result["report_path"]).is_file()
+
+
+from research_agent.utils.context import optimize_evidence_context
+
+
+def test_reporter_context_exhaustion(sample_state, tmp_path):
+    """Generate a fallback report when no evidence fits."""
+
+    settings = Settings(
+        _env_file=None,
+        groq_api_key="test-api-key",
+        max_evidence_context_chars=2,
+    )
+
+    with (
+        patch(
+            "research_agent.nodes.reporter.get_settings",
+            return_value=settings,
+        ),
+        patch(
+            "research_agent.nodes.reporter.get_report_generator"
+        ) as mock_generator,
+        patch(
+            "research_agent.nodes.reporter.PROJECT_ROOT",
+            tmp_path,
+        ),
+    ):
+        result = reporter_node(sample_state)
+
+    # No LLM initialization or request should occur.
+    mock_generator.assert_not_called()
+
+    # Verify that no LLM budget was consumed.
+    assert result["llm_call_count"] == 0
+
+    # Verify fallback report generation.
+    assert "# Partial Research Report" in result["final_report"]
+
+    # Verify that original evidence is preserved.
+    assert "https://example.com/rag" in result["final_report"]
+
+    # Verify that the report was saved.
+    assert Path(result["report_path"]).is_file()
+
+
+def test_reporter_rejects_omitted_source(
+    sample_state, sample_report
+):
+    """Reject citations to evidence not supplied to the LLM."""
+
+    # The source exists in the original state but cannot
+    # fit inside the restricted context.
+    context = optimize_evidence_context(
+        evidence=sample_state["evidence"],
+        research_tasks=sample_state["research_tasks"],
+        max_context_chars=2,
+    )
+
+    assert context.included_count == 0
+    assert context.omitted_count == 1
+
+    # Reject the citation even though the original source exists.
+    with pytest.raises(ValueError, match="Unknown source ID"):
+        format_report(
+            sample_report,
+            sample_state,
+            context,
+        )
+
+
+def test_reporter_discloses_context_limitations(
+    sample_state, sample_report
+):
+    """Verify that shortened evidence is disclosed."""
+
+    context = optimize_evidence_context(
+        evidence=sample_state["evidence"],
+        research_tasks=sample_state["research_tasks"],
+        max_content_length=10,
+    )
+
+    assert context.truncated_count == 1
+
+    result = format_report(
+        sample_report,
+        sample_state,
+        context,
+    )
+
+    # Verify context limitation disclosure.
+    assert "shortened" in result.lower()
+
+    # Verify coverage score clarification.
+    assert "independently verified accuracy" in result
+
+    # Verify evaluation reasoning is displayed.
+    assert "### Evaluation Reasoning" in result
+    assert sample_state["evaluation"].reasoning in result
