@@ -5,6 +5,7 @@ import tavily.errors as tavily_errors
 import requests
 
 from pydantic import BaseModel, ValidationError
+from langchain_core.exceptions import OutputParserException
 
 from research_agent.utils.errors import (
     ErrorCategory,
@@ -114,7 +115,13 @@ def test_validation_error():
 
     assert classify_error(exc_info.value) == ErrorCategory.VALIDATION
 
+def test_output_parser_error():
+    """Verify classification of malformed LLM responses."""
 
+    error = OutputParserException("Missing required fields")
+
+    assert classify_error(error) == ErrorCategory.OUTPUT_PARSING
+    
 # Test categories that allow retries.
 @pytest.mark.parametrize(
     "category",
@@ -123,6 +130,7 @@ def test_validation_error():
         ErrorCategory.TIMEOUT,
         ErrorCategory.CONNECTION,
         ErrorCategory.SERVER_ERROR,
+        ErrorCategory.OUTPUT_PARSING,
     ],
 )
 def test_retryable_categories(category):

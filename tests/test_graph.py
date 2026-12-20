@@ -1,3 +1,4 @@
+import json
 from unittest.mock import patch
 
 from research_agent.graph import build_graph
@@ -5,11 +6,39 @@ from research_agent.models import (
     ResearchTask,
     TaskStatus,
     EvaluationResult,
+    RawEvaluationResult,
+    ObjectiveAssessment,
+    CriticalGapResolution,
 )
 from research_agent.state import initialize_state
 
 import pytest
 from research_agent.config import Settings
+
+def build_mock_evaluation(prompt, task, *, status, is_sufficient,
+                          gaps, queries, reasoning, source_titles):
+    """Build a raw LLM response using source IDs actually in the prompt."""
+    evidence = json.loads(prompt.split("\nCollected evidence:\n", 1)[1])
+    source_ids = [
+        source["source_id"] for source in evidence
+        if source["title"] in source_titles
+    ]
+    assert source_ids, "Expected supporting evidence in evaluator prompt"
+    return RawEvaluationResult(
+        objective_assessments=[ObjectiveAssessment(
+            task_id=task.task_id,
+            status=status,
+            supporting_source_ids=source_ids,
+            reasoning=reasoning,
+        )],
+        is_sufficient=is_sufficient,
+        missing_information=gaps,
+        critical_missing_information=gaps,
+        conflicting_information=[],
+        suggested_queries=queries,
+        reasoning=reasoning,
+    )
+
 
 def test_graph_execution():
     """Verify that research stops when sufficient evidence is collected."""
@@ -34,17 +63,6 @@ def test_graph_execution():
             }
         ]
     }
-
-    # Simulate an evaluation with sufficient evidence.
-    fake_evaluation = EvaluationResult(
-        is_sufficient=True,
-        coverage_score=0.90,
-        missing_information=[],
-        critical_missing_information=[],
-        conflicting_information=[],
-        suggested_queries=[],
-        reasoning="The research objective is adequately supported.",
-    )
 
     # Mock external dependencies to avoid real API requests.
     with patch(
@@ -72,7 +90,12 @@ def test_graph_execution():
             fake_llm.return_value
             .with_structured_output.return_value.invoke
         )
-        fake_invoke.return_value = fake_evaluation
+        fake_invoke.side_effect = lambda prompt, timeout: build_mock_evaluation(
+            prompt, fake_task, status="adequate", is_sufficient=True,
+            gaps=[], queries=[],
+            reasoning="The research objective is adequately supported.",
+            source_titles={"RAG Architecture"},
+        )
 
         # Build and execute the complete research workflow.
         graph = build_graph()
@@ -101,6 +124,7 @@ def test_graph_execution():
     assert result["evidence"][0].title == "RAG Architecture"
 
     # Verify successful evaluation and termination.
+    assert result["evaluation"].coverage_score == 1.0
     assert result["evaluation"].is_sufficient is True
     assert result["termination_reason"] == "evidence_sufficient"
     assert result["errors"] == []
@@ -146,28 +170,6 @@ def test_graph_iterative_research():
         },
     ]
 
-    # First evaluation identifies missing critical information.
-    first_evaluation = EvaluationResult(
-        is_sufficient=False,
-        coverage_score=0.60,
-        missing_information=["Patient safety risks"],
-        critical_missing_information=["Patient safety risks"],
-        conflicting_information=[],
-        suggested_queries=["AI patient safety risks"],
-        reasoning="Critical safety information is missing.",
-    )
-
-    # Second evaluation confirms sufficient evidence.
-    second_evaluation = EvaluationResult(
-        is_sufficient=True,
-        coverage_score=0.95,
-        missing_information=[],
-        critical_missing_information=[],
-        conflicting_information=[],
-        suggested_queries=[],
-        reasoning="All critical research objectives are supported.",
-    )
-
     # Mock external dependencies for both research rounds.
     with patch(
         "research_agent.graph.planner_node",
@@ -195,10 +197,54 @@ def test_graph_iterative_research():
             .with_structured_output.return_value.invoke
         )
 
-        fake_invoke.side_effect = [
-            first_evaluation,
-            second_evaluation,
-        ]
+        def evaluate_round(prompt, timeout):
+            second_round = fake_invoke.call_count == 2
+            evaluation = build_mock_evaluation(
+                prompt,
+                initial_task,
+                status="adequate",
+                is_sufficient=second_round,
+                gaps=[] if second_round else [
+                    "Patient safety risks"
+                ],
+                queries=[] if second_round else [
+                    "AI patient safety risks"
+                ],
+                reasoning=(
+                    "All critical research requirements are supported."
+                    if second_round
+                    else "Critical safety information is missing."
+                ),
+                source_titles={"Healthcare AI Benefits"},
+            )
+            if second_round:
+                evidence = json.loads(
+                    prompt.split(
+                        "\nCollected evidence:\n", 1
+                    )[1]
+                )
+                safety_source_ids = [
+                    source["source_id"]
+                    for source in evidence
+                    if source["title"] == "Patient Safety Risks"
+                ]
+                assert safety_source_ids
+                assert "Patient safety risks" in prompt.split(
+                    "\nPreviously unresolved critical gaps:\n", 1
+                )[1].split("\nCollected evidence:\n", 1)[0]
+                evaluation.resolved_critical_gaps = [
+                    CriticalGapResolution(
+                        gap="Patient safety risks",
+                        supporting_source_ids=safety_source_ids,
+                        reasoning=(
+                            "The new evidence addresses patient "
+                            "safety through human oversight."
+                        ),
+                    )
+                ]
+            return evaluation
+        
+        fake_invoke.side_effect = evaluate_round
 
         # Execute the complete iterative workflow.
         graph = build_graph()
@@ -224,6 +270,9 @@ def test_graph_iterative_research():
     # Verify that evidence from both rounds is preserved.
     assert len(result["evidence"]) == 2
     assert len(result["research_tasks"]) == 2
+    assert result["research_tasks"][1].task_origin == "follow_up"
+    assert result["research_tasks"][1].is_critical is False
+    assert len(result["evaluation"].objective_assessments) == 1
 
     # Verify that both research tasks are completed.
     assert all(
@@ -232,6 +281,7 @@ def test_graph_iterative_research():
     )
 
     # Verify successful termination after resolving critical gaps.
+    assert result["evaluation"].coverage_score == 1.0
     assert result["evaluation"].is_sufficient is True
     assert result["evaluation"].critical_missing_information == []
     assert result["termination_reason"] == "evidence_sufficient"
@@ -265,17 +315,6 @@ def test_graph_iteration_limit():
             }
         ]
     }
-
-    # Simulate an evaluator that always requests more research.
-    fake_evaluation = EvaluationResult(
-        is_sufficient=False,
-        coverage_score=0.95,
-        missing_information=["Privacy risks"],
-        critical_missing_information=["Privacy risks"],
-        conflicting_information=[],
-        suggested_queries=["Agentic AI privacy risks"],
-        reasoning="Critical privacy information is still missing.",
-    )
 
     # Mock external dependencies and the iteration limit.
     with patch(
@@ -311,7 +350,13 @@ def test_graph_iteration_limit():
             fake_llm.return_value
             .with_structured_output.return_value.invoke
         )
-        fake_invoke.return_value = fake_evaluation
+        fake_invoke.side_effect = lambda prompt, timeout: build_mock_evaluation(
+            prompt, initial_task, status="partially_adequate",
+            is_sufficient=False, gaps=["Privacy risks"],
+            queries=["Agentic AI privacy risks"],
+            reasoning="Critical privacy information is still missing.",
+            source_titles={"Agentic AI Risks"},
+        )
 
         graph = build_graph()
         result = graph.invoke(state)
@@ -327,7 +372,9 @@ def test_graph_iteration_limit():
 
     # Verify that unresolved information is preserved.
     assert result["evaluation"].is_sufficient is False
+    assert result["evaluation"].coverage_score == 0.5
     assert result["evaluation"].critical_missing_information == [
+        "Identify major risks",
         "Privacy risks"
     ]
 

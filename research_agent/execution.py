@@ -19,9 +19,19 @@ def recover_execution(
 ) -> ResearchState:
     """Recover the last available state and generate a fallback report."""
 
+    # Preserve the latest available evaluation as historical.
+    previous_evaluation = state["evaluation"]
+
+    if previous_evaluation is None:
+        previous_evaluation = state.get(
+            "last_successful_evaluation"
+        )
+
     # Create a new state without modifying the original.
     recovered_state = {
         **state,
+        "evaluation": None,
+        "last_successful_evaluation": previous_evaluation,
         "termination_reason": termination_reason,
         "errors": [*state["errors"], error_message],
     }

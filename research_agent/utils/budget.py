@@ -17,13 +17,15 @@ def get_remaining_time(
 
     settings = get_settings()
 
-    elapsed_time = monotonic() - start_time
-
-    remaining_time = settings.max_execution_time - elapsed_time
+    # Calculate the absolute execution deadline.
+    deadline = start_time + settings.max_execution_time
 
     # Preserve time for report generation when required.
     if reserve_for_report:
-        remaining_time -= settings.report_time_reserve
+        deadline -= settings.report_time_reserve
+
+    # Calculate the time remaining until the deadline.
+    remaining_time = deadline - monotonic()
 
     # Prevent negative remaining time.
     return max(0.0, remaining_time)

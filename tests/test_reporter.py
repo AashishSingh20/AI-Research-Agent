@@ -9,6 +9,8 @@ from research_agent.models import (
     EvaluationResult,
     ReportFinding,
     ResearchReport,
+    ResearchTask,
+    ObjectiveAssessment,
 )
 
 from research_agent.state import initialize_state
@@ -85,6 +87,7 @@ def test_prepare_report_context(sample_state):
     data = json.loads(context)
 
     assert data["question"] == "What is RAG?"
+    assert data["research_status"] == "Complete"
     assert len(data["evidence"]) == 1
     assert data["evidence"][0]["source_id"] == "source-1"
     assert data["evaluation"]["is_sufficient"] is True
@@ -101,6 +104,7 @@ def test_prepare_report_context_without_evaluation():
     data = json.loads(context)
 
     assert data["question"] == "What is RAG?"
+    assert data["research_status"] == "Incomplete"
     assert data["evidence"] == []
     assert data["evaluation"] is None
     assert data["termination_reason"] is None
@@ -224,6 +228,14 @@ def test_format_report(sample_report, sample_state):
     assert "[1]" in result
     assert "https://example.com/rag" in result
 
+    # Complete research should not contain incomplete warnings.
+    assert "Research is incomplete." not in result
+
+    assert "Evidence evaluation was unavailable." not in result
+
+    # Original limitations should still be displayed.
+    assert "Limited number of sources." in result
+
 
 def test_format_incomplete_report(sample_report, sample_state):
     """Verify that incomplete research is clearly identified."""
@@ -231,10 +243,23 @@ def test_format_incomplete_report(sample_report, sample_state):
     sample_state["evaluation"].is_sufficient = False
     sample_state["termination_reason"] = "iteration_limit_reached"
 
+    original_limitations = list(sample_report.limitations)
+
     result = format_report(sample_report, sample_state)
 
     assert "**Status:** Incomplete" in result
     assert "iteration_limit_reached" in result
+
+    # Verify mandatory incomplete research disclosure.
+    assert "Research is incomplete." in result
+    assert "comprehensive answer" in result
+
+    # Evaluation exists, so an unavailable evaluation
+    # warning should not appear.
+    assert "Evidence evaluation was unavailable." not in result
+
+    # Verify that the original report was not modified.
+    assert sample_report.limitations == original_limitations
 
 
 def test_format_report_with_invalid_citation(
@@ -387,6 +412,10 @@ def test_reporter_node_success(
     assert result["llm_call_count"] == 3
     assert result["errors"] == []
 
+    # Verify preserved report data for benchmark evaluation.
+    assert result["structured_report"] == sample_report
+    assert result["report_evidence"] == sample_state["evidence"]
+
     assert "# Understanding RAG" in result["final_report"]
     assert "**Status:** Complete" in result["final_report"]
 
@@ -420,6 +449,10 @@ def test_reporter_node_llm_failure(sample_state, tmp_path):
 
     assert result["llm_call_count"] == 3
     assert "Reporter failed: RuntimeError" in result["errors"]
+
+    # Fallback reports do not contain synthesized findings.
+    assert result["structured_report"] is None
+    assert result["report_evidence"] == []
 
     assert "# Partial Research Report" in result["final_report"]
     assert "Structured report generation failed." in result["final_report"]
@@ -750,8 +783,204 @@ def test_reporter_discloses_context_limitations(
     assert "shortened" in result.lower()
 
     # Verify coverage score clarification.
-    assert "independently verified accuracy" in result
+    assert "independently verified factual accuracy" in result
 
     # Verify evaluation reasoning is displayed.
     assert "### Evaluation Reasoning" in result
     assert sample_state["evaluation"].reasoning in result
+
+def test_format_report_without_evaluation(
+    sample_report, sample_state
+):
+    """Verify disclosure when evidence evaluation is unavailable."""
+
+    sample_state["evaluation"] = None
+    sample_state["termination_reason"] = "evaluation_failed"
+
+    result = format_report(sample_report, sample_state)
+
+    assert "**Status:** Incomplete" in result
+    assert "evaluation_failed" in result
+
+    assert "Evidence evaluation is unavailable." in result
+    assert "Evidence evaluation was unavailable." in result
+
+    assert "Research is incomplete." in result
+    assert "could not be established" in result
+
+    # Do not display a coverage score that was never calculated.
+    assert "**Estimated coverage:**" not in result
+
+    # Verify that supported findings and references are preserved.
+    assert "## Research Findings" in result
+    assert "https://example.com/rag" in result
+
+def test_format_report_objective_assessments(
+    sample_report, sample_state
+):
+    """Verify that individual objective assessments are displayed."""
+
+    task = ResearchTask(
+        query="RAG architecture",
+        objective="Understand RAG architecture",
+        is_critical=True,
+    )
+
+    sample_state["research_tasks"] = [task]
+
+    sample_state["evaluation"].objective_assessments = [
+        ObjectiveAssessment(
+            task_id=task.task_id,
+            status="adequate",
+            supporting_source_ids=["source-1"],
+            reasoning="The evidence explains RAG architecture.",
+        )
+    ]
+
+    result = format_report(sample_report, sample_state)
+
+    assert "### Objective Assessments" in result
+    assert "#### Understand RAG architecture" in result
+    assert "**Priority:** Critical" in result
+    assert "**Coverage:** Adequate" in result
+    assert "**Reasoning:** The evidence explains RAG architecture." in result
+
+def test_format_report_excludes_follow_up_assessments(
+    sample_report, sample_state
+):
+    """Verify that follow-up tasks are excluded from objective reporting."""
+
+    initial_task = ResearchTask(
+        query="RAG limitations",
+        objective="Understand RAG limitations",
+        is_critical=False,
+    )
+
+    follow_up_task = ResearchTask(
+        query="RAG retrieval errors",
+        objective="Investigate retrieval errors",
+        is_critical=False,
+        task_origin="follow_up",
+    )
+
+    sample_state["research_tasks"] = [
+        initial_task,
+        follow_up_task,
+    ]
+
+    sample_state["evaluation"].objective_assessments = [
+        ObjectiveAssessment(
+            task_id=initial_task.task_id,
+            status="partially_adequate",
+            supporting_source_ids=["source-1"],
+            reasoning="Some limitations are covered.",
+        ),
+        ObjectiveAssessment(
+            task_id=follow_up_task.task_id,
+            status="adequate",
+            supporting_source_ids=["source-1"],
+            reasoning="Follow-up evidence was collected.",
+        ),
+    ]
+
+    result = format_report(sample_report, sample_state)
+
+    # Verify initial objective formatting.
+    assert "#### Understand RAG limitations" in result
+    assert "**Priority:** Optional" in result
+    assert "**Coverage:** Partially Adequate" in result
+
+    # Verify follow-up assessment exclusion.
+    assert "#### Investigate retrieval errors" not in result
+    assert "Follow-up evidence was collected." not in result
+
+def test_report_context_preserves_previous_critical_gaps(
+    sample_state,
+):
+    previous_evaluation = sample_state["evaluation"].model_copy(
+        update={
+            "is_sufficient": False,
+            "critical_missing_information": [
+                "Security risks remain unknown."
+            ],
+        }
+    )
+
+    sample_state["last_successful_evaluation"] = previous_evaluation
+    sample_state["evaluation"] = None
+    sample_state["termination_reason"] = "evaluation_failed"
+
+    context = json.loads(
+        prepare_report_context(sample_state)
+    )
+
+    assert context["evaluation"] is None
+
+    assert context["previously_identified_critical_gaps"] == [
+        "Security risks remain unknown."
+    ]
+
+    assert context["research_status"] == "Incomplete"
+
+def test_fallback_report_preserves_previous_critical_gaps(
+    sample_state,
+):
+    previous_evaluation = sample_state["evaluation"].model_copy(
+        update={
+            "is_sufficient": False,
+            "critical_missing_information": [
+                "Security risks remain unknown."
+            ],
+        }
+    )
+
+    sample_state["last_successful_evaluation"] = previous_evaluation
+    sample_state["evaluation"] = None
+    sample_state["termination_reason"] = "evaluation_failed"
+
+    report = generate_fallback_report(
+        sample_state,
+        "Evaluation failed.",
+    )
+
+    assert "Evidence evaluation is unavailable." in report
+    assert "### Previous Evaluation" in report
+    assert "### Previously Identified Critical Gaps" in report
+    assert "Security risks remain unknown." in report
+    assert "**Status:** Incomplete" in report
+    assert "**Estimated coverage:**" not in report
+
+
+def test_reporter_preserves_shortened_evidence(
+    sample_state, sample_report, tmp_path
+):
+    """Verify that benchmark evaluation uses the exact report evidence."""
+
+    with (
+        patch(
+            "research_agent.nodes.reporter.get_report_generator"
+        ) as fake_generator,
+        patch(
+            "research_agent.nodes.reporter.PROJECT_ROOT",
+            tmp_path,
+        ),
+        patch(
+            "research_agent.nodes.reporter.get_settings"
+        ) as mock_settings,
+    ):
+        mock_settings.return_value.max_evidence_content_length = 10
+        mock_settings.return_value.max_evidence_context_chars = 24000
+
+        fake_generator.return_value.invoke.return_value = sample_report
+
+        result = reporter_node(sample_state)
+
+    assert result["structured_report"] == sample_report
+    assert len(result["report_evidence"]) == 1
+
+    preserved = result["report_evidence"][0]
+    original = sample_state["evidence"][0]
+
+    assert preserved.source_id == original.source_id
+    assert len(preserved.content) <= 10
+    assert preserved.content != original.content

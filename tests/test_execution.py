@@ -1,8 +1,11 @@
 from unittest.mock import patch
 
-from research_agent.execution import execute_research
+from research_agent.execution import (
+    execute_research,
+    recover_execution,
+)
 from research_agent.state import initialize_state
-from research_agent.models import Evidence
+from research_agent.models import Evidence, EvaluationResult
 
 from langgraph.graph import StateGraph, START, END
 from research_agent.state import ResearchState
@@ -652,3 +655,49 @@ def test_real_graph_streaming_recovery():
         assert state["evidence"] == []
         assert state["errors"] == []
         assert state["termination_reason"] is None
+
+
+def test_recovery_preserves_historical_evaluation():
+    """Prevent outdated evaluation during execution recovery."""
+
+    state = initialize_state("What is RAG?")
+
+    evaluation = EvaluationResult(
+        is_sufficient=False,
+        coverage_score=0.5,
+        missing_information=["Security risks"],
+        critical_missing_information=["Security risks"],
+        conflicting_information=[],
+        suggested_queries=["RAG security risks"],
+        reasoning="Critical information is missing.",
+    )
+
+    state["evaluation"] = evaluation
+    state["last_successful_evaluation"] = evaluation
+
+    with patch(
+        "research_agent.execution.save_report",
+        return_value="reports/recovered_report.md",
+    ):
+        result = recover_execution(
+            state,
+            termination_reason="graph_execution_failed",
+            error_message="Simulated graph failure.",
+        )
+
+    # Current evaluation must be unavailable.
+    assert result["evaluation"] is None
+
+    # Historical evaluation must be preserved.
+    assert result["last_successful_evaluation"] == evaluation
+
+    # Verify the actual fallback report.
+    assert "Security risks" in result["final_report"]
+    assert "**Estimated coverage:**" not in result["final_report"]
+    assert "**Status:** Incomplete" in result["final_report"]
+
+    # Original state must remain unchanged.
+    assert state["evaluation"] == evaluation
+    assert state["last_successful_evaluation"] == evaluation
+    assert state["errors"] == []
+    assert state["termination_reason"] is None

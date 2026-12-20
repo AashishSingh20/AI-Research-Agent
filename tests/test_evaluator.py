@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from research_agent.models import Evidence, EvaluationResult
+from research_agent.models import Evidence, RawEvaluationResult, ObjectiveAssessment
 from research_agent.nodes.evaluator import evaluator_node
 from research_agent.state import initialize_state
 
@@ -8,6 +8,11 @@ from research_agent.config import get_settings, Settings
 import pytest
 from copy import deepcopy
 from research_agent.models import ResearchTask
+
+from research_agent.utils.context import (
+    prepare_evidence_context,
+    serialize_evidence,
+)
 
 @pytest.fixture(autouse=True)
 def consistent_settings():
@@ -39,10 +44,19 @@ def test_evaluator_success():
     ]
 
     # Create an expected LLM response.
-    expected = EvaluationResult(
+    task = ResearchTask(query=state["question"], objective="Explain productivity benefits")
+    state["research_tasks"] = [task]
+
+    expected = RawEvaluationResult(
         is_sufficient=False,
-        coverage_score=0.4,
+        objective_assessments=[ObjectiveAssessment(
+            task_id=task.task_id,
+            status="adequate",
+            supporting_source_ids=[state["evidence"][0].source_id],
+            reasoning="Assessment of supplied evidence.",
+        )],
         missing_information=["Security risks"],
+        critical_missing_information=["Security risks"],
         conflicting_information=[],
         suggested_queries=["Agentic AI security risks"],
         reasoning="Benefits are covered but risks are missing.",
@@ -57,7 +71,13 @@ def test_evaluator_success():
         result = evaluator_node(state)
 
         # Verify the returned evaluation.
-        assert result["evaluation"] == expected
+        assert result["evaluation"].is_sufficient is False
+        assert result["evaluation"].coverage_score == 1.0
+        assert result["evaluation"].critical_missing_information == ["Security risks"]
+        assert result["evaluation"].suggested_queries == expected.suggested_queries
+        mock_llm.return_value.with_structured_output.assert_called_once_with(
+            RawEvaluationResult, method="json_schema"
+        )
 
         # Verify the LLM call counter.
         assert result["llm_call_count"] == 1
@@ -221,9 +241,9 @@ def test_evaluator_prompt_content():
         )
         
         # Simulate a valid structured LLM response.
-        mock_invoke.return_value = EvaluationResult(
+        mock_invoke.return_value = RawEvaluationResult(
             is_sufficient=False,
-            coverage_score=0.4,
+            objective_assessments=[],
             missing_information=["Real-world applications"],
             critical_missing_information=[],
             conflicting_information=[],
@@ -231,7 +251,9 @@ def test_evaluator_prompt_content():
             reasoning="The evidence provides a definition but lacks applications.",
         )
         
-        evaluator_node(state)
+        result = evaluator_node(state)
+        assert result["evaluation"] is not None
+        assert result["evaluation"].coverage_score == 0.0
 
         # Verify that invoke was called exactly once.
         mock_invoke.assert_called_once()
@@ -262,9 +284,17 @@ def test_evaluator_critical_information_gating():
     ]
 
     # Simulate an inconsistent evaluation returned by the LLM.
-    mock_evaluation = EvaluationResult(
+    task = ResearchTask(query=state["question"], objective="Explain healthcare productivity")
+    state["research_tasks"] = [task]
+
+    mock_evaluation = RawEvaluationResult(
         is_sufficient=True,
-        coverage_score=0.95,
+        objective_assessments=[ObjectiveAssessment(
+            task_id=task.task_id,
+            status="adequate",
+            supporting_source_ids=[state["evidence"][0].source_id],
+            reasoning="Assessment of supplied evidence.",
+        )],
         missing_information=["Patient safety risks"],
         critical_missing_information=["Patient safety risks"],
         conflicting_information=[],
@@ -283,8 +313,8 @@ def test_evaluator_critical_information_gating():
     # Verify that Python overrides the incorrect sufficiency flag.
     assert result["evaluation"].is_sufficient is False
 
-    # Verify that the coverage score and critical gaps are preserved.
-    assert result["evaluation"].coverage_score == 0.95
+    # Verify that the calculated coverage and critical gaps are correct.
+    assert result["evaluation"].coverage_score == 1.0
     assert result["evaluation"].critical_missing_information == [
         "Patient safety risks"
     ]
@@ -326,6 +356,32 @@ def test_evaluator_empty_evidence_critical_gaps():
         "Identify patient safety risks"
     ]
 
+    # Verify that every initial objective was assessed.
+    assessments = result["evaluation"].objective_assessments
+
+    assert len(assessments) == 2
+
+    # Verify that all objectives are inadequate.
+    assert all(
+        assessment.status == "inadequate"
+        for assessment in assessments
+    )
+
+    # No evidence means no supporting source IDs.
+    assert all(
+        not assessment.supporting_source_ids
+        for assessment in assessments
+    )
+
+    # Verify that assessments reference the correct tasks.
+    assert {
+        assessment.task_id
+        for assessment in assessments
+    } == {
+        task.task_id
+        for task in state["research_tasks"]
+    }
+
 @patch("research_agent.utils.retry.sleep")
 def test_evaluator_recovers_after_temporary_failure(
     mock_sleep
@@ -346,9 +402,17 @@ def test_evaluator_recovers_after_temporary_failure(
     ]
 
     # Create a successful evaluation response.
-    expected_evaluation = EvaluationResult(
+    task = ResearchTask(query=state["question"], objective="Explain autonomous tasks")
+    state["research_tasks"] = [task]
+
+    expected_evaluation = RawEvaluationResult(
         is_sufficient=True,
-        coverage_score=0.95,
+        objective_assessments=[ObjectiveAssessment(
+            task_id=task.task_id,
+            status="adequate",
+            supporting_source_ids=[state["evidence"][0].source_id],
+            reasoning="Assessment of supplied evidence.",
+        )],
         missing_information=[],
         critical_missing_information=[],
         conflicting_information=[],
@@ -374,7 +438,9 @@ def test_evaluator_recovers_after_temporary_failure(
         result = evaluator_node(state)
 
         # Verify successful recovery.
-        assert result["evaluation"] == expected_evaluation
+        assert result["evaluation"].is_sufficient is True
+        assert result["evaluation"].coverage_score == 1.0
+        assert result["evaluation"].objective_assessments == expected_evaluation.objective_assessments
         assert result["llm_call_count"] == 2
 
         # Verify retry behaviour.
@@ -564,12 +630,6 @@ def test_evaluator_structured_output_failure(mock_get_llm):
     assert len(state["evidence"]) == 1
 
 
-from unittest.mock import patch
-
-from research_agent.config import Settings
-from research_agent.models import Evidence, EvaluationResult
-from research_agent.state import initialize_state
-from research_agent.nodes.evaluator import evaluator_node
 
 
 def test_evaluator_context_exhaustion():
@@ -645,9 +705,17 @@ def test_evaluator_discloses_context_truncation():
     )
 
     # Simulate an LLM evaluation without context disclosure.
-    evaluation = EvaluationResult(
-        is_sufficient=True,
-        coverage_score=0.95,
+    task = ResearchTask(query=state["question"], objective="Explain Agentic AI")
+    state["research_tasks"] = [task]
+
+    evaluation = RawEvaluationResult(
+        is_sufficient=False,
+        objective_assessments=[ObjectiveAssessment(
+            task_id=task.task_id,
+            status="partially_adequate",
+            supporting_source_ids=[state["evidence"][0].source_id],
+            reasoning="Assessment of supplied evidence.",
+        )],
         missing_information=[],
         critical_missing_information=[],
         conflicting_information=[],
@@ -672,6 +740,8 @@ def test_evaluator_discloses_context_truncation():
 
     # Verify that the evaluation was completed.
     assert result["evaluation"] is not None
+    assert result["evaluation"].coverage_score == 0.5
+    assert result["evaluation"].is_sufficient is False
     assert result["llm_call_count"] == 1
 
     # Verify that the application adds context limitations.
@@ -691,3 +761,348 @@ def test_evaluator_discloses_context_truncation():
 
     # Verify that the original evidence remains unchanged.
     assert len(state["evidence"][0].content) == 1500
+
+def test_evaluator_rejects_omitted_source():
+    """Reject assessments referencing evidence omitted from context."""
+
+    state = initialize_state("What is Agentic AI?")
+
+    task = ResearchTask(
+        query="Agentic AI",
+        objective="Explain Agentic AI",
+    )
+
+    state["research_tasks"] = [task]
+
+    included_source = Evidence(
+        source_id="source-1",
+        title="Agentic AI",
+        url="https://example.com/source-1",
+        content="Agentic AI performs autonomous tasks.",
+        search_query="Agentic AI",
+        relevance_score=0.9,
+    )
+
+    omitted_source = Evidence(
+        source_id="source-2",
+        title="Agentic AI",
+        url="https://example.com/source-2",
+        content="Agentic AI performs autonomous tasks.",
+        search_query="Agentic AI",
+        relevance_score=0.1,
+    )
+
+    state["evidence"] = [
+        included_source,
+        omitted_source,
+    ]
+
+    original_state = deepcopy(state)
+
+    # Calculate a context budget that fits only one source.
+    context_budget = len(
+        serialize_evidence(
+            prepare_evidence_context([included_source])
+        )
+    )
+
+    settings = Settings(
+        _env_file=None,
+        groq_api_key="test-api-key",
+        max_evidence_context_chars=context_budget,
+    )
+
+    # Simulate an incorrect LLM assessment.
+    raw_evaluation = RawEvaluationResult(
+        is_sufficient=True,
+        objective_assessments=[
+            ObjectiveAssessment(
+                task_id=task.task_id,
+                status="adequate",
+                supporting_source_ids=["source-2"],
+                reasoning="The source supports the objective.",
+            )
+        ],
+        missing_information=[],
+        critical_missing_information=[],
+        conflicting_information=[],
+        suggested_queries=[],
+        reasoning="The research is sufficient.",
+    )
+
+    with (
+        patch(
+            "research_agent.nodes.evaluator.get_settings",
+            return_value=settings,
+        ),
+        patch(
+            "research_agent.nodes.evaluator.get_llm"
+        ),
+        patch(
+            "research_agent.nodes.evaluator.invoke_with_retry",
+            return_value=(raw_evaluation, 1, None),
+        ) as mock_invoke,
+    ):
+        result = evaluator_node(state)
+
+    prompt = mock_invoke.call_args.kwargs["prompt"]
+
+    # Verify which evidence was actually supplied.
+    assert "source-1" in prompt
+    assert "source-2" not in prompt
+
+    evaluation = result["evaluation"]
+
+    # Reject unsupported objective coverage.
+    assert evaluation.coverage_score == 0.0
+    assert evaluation.is_sufficient is False
+
+    assert evaluation.objective_assessments[0].status == (
+        "inadequate"
+    )
+
+    assert evaluation.critical_missing_information == [
+        task.objective
+    ]
+
+    # Verify resource tracking and state immutability.
+    assert result["llm_call_count"] == 1
+    assert state == original_state
+
+def test_evaluator_processing_failure():
+    """Verify controlled failure during evaluation processing."""
+
+    state = initialize_state("What is Agentic AI?")
+
+    state["evidence"] = [
+        Evidence(
+            title="Agentic AI",
+            url="https://example.com/agentic-ai",
+            content="Agentic AI performs autonomous tasks.",
+            search_query="Agentic AI",
+        )
+    ]
+
+    original_state = deepcopy(state)
+
+    raw_evaluation = RawEvaluationResult(
+        objective_assessments=[],
+        is_sufficient=False,
+        missing_information=[],
+        critical_missing_information=[],
+        conflicting_information=[],
+        suggested_queries=[],
+        reasoning="Evaluation completed.",
+    )
+
+    with (
+        patch(
+            "research_agent.nodes.evaluator.get_llm"
+        ),
+        patch(
+            "research_agent.nodes.evaluator.invoke_with_retry",
+            return_value=(raw_evaluation, 1, None),
+        ),
+        patch(
+            "research_agent.nodes.evaluator.process_evaluation",
+            side_effect=ValueError("Simulated processing failure"),
+        ) as mock_process,
+    ):
+        result = evaluator_node(state)
+
+    # Verify controlled termination.
+    assert result["evaluation"] is None
+    assert result["termination_reason"] == "evaluation_failed"
+
+    # The LLM call was consumed before processing failed.
+    assert result["llm_call_count"] == 1
+
+    # Verify error recording.
+    assert len(result["errors"]) == 1
+    assert result["errors"][0] == (
+        "Evaluation processing failed: ValueError"
+    )
+
+    mock_process.assert_called_once()
+
+    # Verify original state remains unchanged.
+    assert state == original_state
+
+def test_evaluator_uses_follow_up_evidence():
+    """Follow-up evidence can support initial objectives."""
+
+    state = initialize_state("Is Agentic AI safe?")
+
+    initial_task = ResearchTask(
+        query="Agentic AI safety",
+        objective="Explain Agentic AI safety measures",
+        is_critical=True,
+    )
+
+    follow_up_task = ResearchTask(
+        query="Agentic AI human oversight",
+        objective="Investigate human oversight",
+        is_critical=False,
+        task_origin="follow_up",
+    )
+
+    state["research_tasks"] = [
+        initial_task,
+        follow_up_task,
+    ]
+
+    state["evidence"] = [
+        Evidence(
+            source_id="source-1",
+            title="Human Oversight",
+            url="https://example.com/oversight",
+            content="Human oversight helps reduce AI risks.",
+            search_query=follow_up_task.query,
+        )
+    ]
+
+    raw_evaluation = RawEvaluationResult(
+        is_sufficient=True,
+        objective_assessments=[
+            ObjectiveAssessment(
+                task_id=initial_task.task_id,
+                status="adequate",
+                supporting_source_ids=["source-1"],
+                reasoning="Follow-up evidence supports the objective.",
+            ),
+            ObjectiveAssessment(
+                task_id=follow_up_task.task_id,
+                status="inadequate",
+                supporting_source_ids=[],
+                reasoning="Follow-up task assessed unnecessarily.",
+            ),
+        ],
+        missing_information=[],
+        critical_missing_information=[],
+        conflicting_information=[],
+        suggested_queries=[],
+        reasoning="The initial objective is supported.",
+    )
+
+    with patch(
+        "research_agent.nodes.evaluator.get_llm"
+    ) as mock_llm:
+
+        mock_llm.return_value.with_structured_output.return_value.invoke.return_value = (
+            raw_evaluation
+        )
+
+        result = evaluator_node(state)
+
+    evaluation = result["evaluation"]
+
+    # Only the initial objective contributes to coverage.
+    assert len(evaluation.objective_assessments) == 1
+
+    assert evaluation.objective_assessments[0].task_id == (
+        initial_task.task_id
+    )
+
+    # Follow-up evidence can support the initial objective.
+    assert evaluation.objective_assessments[0].supporting_source_ids == [
+        "source-1"
+    ]
+
+    assert evaluation.coverage_score == 1.0
+    assert evaluation.is_sufficient is True
+    assert evaluation.critical_missing_information == []
+    assert evaluation.suggested_queries == []
+    assert result["llm_call_count"] == 1
+
+
+def test_evaluator_preserves_last_successful_evaluation():
+    """Preserve historical evaluation after a later failure."""
+
+    state = initialize_state("Is Agentic AI safe?")
+
+    task = ResearchTask(
+        query="Agentic AI safety",
+        objective="Identify security risks",
+    )
+
+    state["research_tasks"] = [task]
+
+    state["evidence"] = [
+        Evidence(
+            source_id="source-1",
+            title="Agentic AI",
+            url="https://example.com/agentic-ai",
+            content="Agentic AI performs autonomous tasks.",
+            search_query=task.query,
+        )
+    ]
+
+    raw_evaluation = RawEvaluationResult(
+        is_sufficient=False,
+        objective_assessments=[
+            ObjectiveAssessment(
+                task_id=task.task_id,
+                status="inadequate",
+                supporting_source_ids=[],
+                reasoning="Security risks are not covered.",
+            )
+        ],
+        missing_information=["Security risks"],
+        critical_missing_information=["Security risks"],
+        conflicting_information=[],
+        suggested_queries=["Agentic AI security risks"],
+        reasoning="Critical safety information is missing.",
+    )
+
+    # First evaluation succeeds.
+    with patch(
+        "research_agent.nodes.evaluator.get_llm"
+    ) as mock_llm:
+
+        generator = (
+            mock_llm.return_value
+            .with_structured_output.return_value
+        )
+
+        generator.invoke.return_value = raw_evaluation
+
+        first_result = evaluator_node(state)
+
+    assert first_result["evaluation"] is not None
+
+    assert first_result["last_successful_evaluation"] == (
+        first_result["evaluation"]
+    )
+
+    # Simulate LangGraph merging the node output into state.
+    state.update(first_result)
+
+    previous_evaluation = state["last_successful_evaluation"]
+
+    # Second evaluation fails.
+    with patch(
+        "research_agent.nodes.evaluator.get_llm",
+        side_effect=ValueError("Simulated initialization failure"),
+    ):
+        second_result = evaluator_node(state)
+
+    assert second_result["evaluation"] is None
+
+    assert second_result["termination_reason"] == (
+        "evaluation_failed"
+    )
+
+    assert "last_successful_evaluation" not in second_result
+
+    # Simulate LangGraph merging the failed evaluation.
+    state.update(second_result)
+
+    assert state["evaluation"] is None
+
+    assert state["last_successful_evaluation"] == (
+        previous_evaluation
+    )
+
+    assert state[
+        "last_successful_evaluation"
+    ].critical_missing_information

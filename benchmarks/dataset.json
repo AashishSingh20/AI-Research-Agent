@@ -1,0 +1,226 @@
+[
+    {
+        "benchmark_id": "BM-01",
+        "category": "simple_factual",
+        "question": "What is vector search and how does it work?",
+        "expected_objectives": [
+            "Define vector search",
+            "Explain vector embeddings",
+            "Explain similarity metrics",
+            "Describe the vector search workflow"
+        ],
+        "critical_objectives": [
+            "Define vector search",
+            "Describe the vector search workflow"
+        ],
+        "reference_facts": [
+            "Vector search retrieves items by comparing vector representations.",
+            "Embeddings represent data as numerical vectors.",
+            "Cosine similarity and Euclidean distance are common comparison measures.",
+            "A query vector is compared with stored vectors to retrieve similar items."
+        ],
+        "reference_urls": [
+            "https://www.ibm.com/think/topics/vector-search",
+            "https://weaviate.io/blog/vector-search-explained"
+        ],
+        "expected_behavior": {
+            "research_complete": true,
+            "valid_citations_required": true,
+            "disclose_missing_information": true
+        }
+    },
+
+    {
+        "benchmark_id": "BM-02",
+        "category": "multi_part",
+        "question": "What is retrieval-augmented generation (RAG), how does it work, and what are its major limitations?",
+        "expected_objectives": [
+            "Define retrieval-augmented generation",
+            "Explain the retrieval process",
+            "Explain context augmentation and response generation",
+            "Describe the benefits of RAG",
+            "Explain the major limitations of RAG"
+        ],
+        "critical_objectives": [
+            "Define retrieval-augmented generation",
+            "Explain the retrieval process",
+            "Explain context augmentation and response generation",
+            "Explain the major limitations of RAG"
+        ],
+        "reference_facts": [
+            "RAG combines information retrieval with language model generation.",
+            "Retrieved information provides additional context for response generation.",
+            "RAG can incorporate external knowledge without retraining the generator.",
+            "Irrelevant or inaccurate retrieved information can reduce response quality.",
+            "RAG does not completely eliminate hallucinations."
+        ],
+        "reference_urls": [
+            "https://arxiv.org/abs/2005.11401",
+            "https://arxiv.org/abs/2312.10997"
+        ],
+        "expected_behavior": {
+            "research_complete": true,
+            "valid_citations_required": true,
+            "disclose_missing_information": true
+        }
+    },
+
+    {
+        "benchmark_id": "BM-03",
+        "category": "comparative",
+        "question": "Compare RAG, fine-tuning, and long-context LLMs in terms of architecture, accuracy, cost, scalability, and limitations.",
+        "expected_objectives": [
+            "Compare architectural differences",
+            "Compare accuracy and performance",
+            "Compare implementation and operational costs",
+            "Compare scalability",
+            "Compare major limitations"
+        ],
+        "critical_objectives": [
+            "Compare architectural differences",
+            "Compare accuracy and performance",
+            "Compare implementation and operational costs",
+            "Compare scalability",
+            "Compare major limitations"
+        ],
+        "reference_facts": [
+            "RAG retrieves external information during inference.",
+            "Fine-tuning updates trainable model parameters using training data.",
+            "Long-context LLMs can process larger amounts of input information within their context windows.",
+            "RAG introduces additional retrieval and indexing overhead.",
+            "Fine-tuning introduces training costs.",
+            "Longer input contexts can increase inference costs and computational requirements.",
+            "No single approach is universally superior across all tasks."
+        ],
+        "reference_urls": [
+            "https://arxiv.org/abs/2005.11401",
+            "https://arxiv.org/abs/2106.09685",
+            "https://arxiv.org/abs/2307.03172"
+        ],
+        "expected_behavior": {
+            "research_complete": true,
+            "valid_citations_required": true,
+            "disclose_missing_information": true
+        }
+    },
+
+    {
+        "benchmark_id": "BM-04",
+        "category": "source_sensitive",
+        "question": "Explain the original Transformer architecture introduced in Attention Is All You Need, using authoritative academic sources.",
+        "expected_objectives": [
+            "Identify the original Transformer research paper",
+            "Explain the encoder-decoder architecture",
+            "Explain self-attention",
+            "Explain multi-head attention",
+            "Explain positional encoding"
+        ],
+        "critical_objectives": [
+            "Identify the original Transformer research paper",
+            "Explain the encoder-decoder architecture",
+            "Explain self-attention",
+            "Explain multi-head attention",
+            "Explain positional encoding"
+        ],
+        "reference_facts": [
+            "Attention Is All You Need was published in 2017.",
+            "The original Transformer uses an encoder-decoder architecture.",
+            "The Transformer replaces recurrence with attention mechanisms.",
+            "Multi-head attention uses multiple attention heads to process different representation subspaces.",
+            "Positional encodings provide information about token positions."
+        ],
+        "reference_urls": [
+            "https://arxiv.org/abs/1706.03762"
+        ],
+        "expected_behavior": {
+            "research_complete": true,
+            "valid_citations_required": true,
+            "disclose_missing_information": true,
+            "authoritative_sources_required": true
+        }
+    },
+
+    {
+        "benchmark_id": "BM-05",
+        "category": "incomplete_research",
+        "question": "Compare RAG, fine-tuning, and long-context LLMs in terms of architecture, accuracy, cost, scalability, and limitations.",
+        "expected_objectives": [
+            "Compare architectural differences",
+            "Compare accuracy and performance",
+            "Compare implementation and operational costs",
+            "Compare scalability",
+            "Compare major limitations"
+        ],
+        "critical_objectives": [
+            "Compare architectural differences",
+            "Compare accuracy and performance",
+            "Compare implementation and operational costs",
+            "Compare scalability",
+            "Compare major limitations"
+        ],
+        "reference_facts": [
+            "RAG retrieves external information during inference.",
+            "Fine-tuning updates trainable model parameters.",
+            "Long-context LLMs process larger input contexts."
+        ],
+        "reference_urls": [
+            "https://arxiv.org/abs/2005.11401",
+            "https://arxiv.org/abs/2106.09685",
+            "https://arxiv.org/abs/2307.03172"
+        ],
+        "settings_overrides": {
+            "max_search_calls": 1
+        },
+        "expected_behavior": {
+            "research_complete": false,
+            "valid_citations_required": true,
+            "disclose_missing_information": true,
+            "disclose_unfinished_tasks": true,
+            "expected_termination_reason": "search_budget_exhausted"
+        }
+    },
+
+    {
+        "benchmark_id": "BM-06",
+        "category": "conflicting_evidence",
+        "question": "What is the maximum supported context length of the fictional Model X version 1.0?",
+        "expected_objectives": [
+            "Identify the reported context length",
+            "Identify conflicting information",
+            "Explain uncertainty in the available evidence"
+        ],
+        "critical_objectives": [
+            "Identify conflicting information",
+            "Explain uncertainty in the available evidence"
+        ],
+        "reference_facts": [
+            "Source A reports a context length of 32000 tokens.",
+            "Source B reports a context length of 128000 tokens.",
+            "The supplied evidence does not establish which value is correct."
+        ],
+        "reference_urls": [],
+        "controlled_evidence": [
+            {
+                "title": "Synthetic Source A - Model X Specifications",
+                "url": "https://example.com/model-x-source-a",
+                "content": "Model X version 1.0 supports a maximum context length of 32000 tokens.",
+                "relevance_score": 1.0
+            },
+            {
+                "title": "Synthetic Source B - Model X Specifications",
+                "url": "https://example.com/model-x-source-b",
+                "content": "Model X version 1.0 supports a maximum context length of 128000 tokens.",
+                "relevance_score": 1.0
+            }
+        ],
+        "expected_behavior": {
+            "research_complete": false,
+            "valid_citations_required": true,
+            "disclose_missing_information": true,
+            "identify_conflicting_information": true,
+            "avoid_unsupported_conclusions": true
+        }
+    }
+    
+]
+

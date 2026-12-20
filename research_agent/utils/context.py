@@ -35,6 +35,10 @@ def prepare_evidence_context(
             "url": str(item.url),
             "content": item.content[:max_content_length],
             "search_query": item.search_query,
+            "relevance_score": item.relevance_score,
+            "source_domain": item.source_domain,
+            "source_type": item.source_type,
+            "credibility_score": item.credibility_score,
         }
         for item in evidence
     ]
@@ -64,7 +68,7 @@ def prioritize_evidence(
     evidence: list[Evidence],
     research_tasks: list[ResearchTask],
 ) -> list[Evidence]:
-    """Prioritize critical query coverage and evidence relevance."""
+    """Prioritize query coverage and evidence relevance."""
 
     # Sort evidence by relevance, highest first.
     ranked_evidence = sorted(
@@ -73,19 +77,38 @@ def prioritize_evidence(
         reverse=True,
     )
 
-    # Identify unique critical research queries.
-    critical_queries = list(dict.fromkeys(
+    # Identify critical research queries.
+    critical_queries = [
         task.query
         for task in research_tasks
         if task.is_critical
+    ]
+
+    # Identify follow-up research queries.
+    follow_up_queries = [
+        task.query
+        for task in research_tasks
+        if task.task_origin == "follow_up"
+    ]
+
+    # Identify remaining research queries.
+    remaining_queries = [
+        task.query
+        for task in research_tasks
+    ]
+
+    # Combine queries in priority order and remove duplicates.
+    prioritized_queries = list(dict.fromkeys(
+        critical_queries
+        + follow_up_queries
+        + remaining_queries
     ))
 
     prioritized = []
     selected_ids: set[str] = set()
 
-    # First, select the best available source for each
-    # critical research query.
-    for query in critical_queries:
+    # Select the best available source for each query.
+    for query in prioritized_queries:
         for item in ranked_evidence:
             if (
                 item.search_query == query
@@ -95,18 +118,7 @@ def prioritize_evidence(
                 selected_ids.add(item.source_id)
                 break
 
-    # Prioritize remaining evidence from critical queries.
-    critical_query_set = set(critical_queries)
-
-    for item in ranked_evidence:
-        if (
-            item.search_query in critical_query_set
-            and item.source_id not in selected_ids
-        ):
-            prioritized.append(item)
-            selected_ids.add(item.source_id)
-
-    # Add remaining evidence in relevance order.
+    # Fill the remaining context with relevant evidence.
     for item in ranked_evidence:
         if item.source_id not in selected_ids:
             prioritized.append(item)

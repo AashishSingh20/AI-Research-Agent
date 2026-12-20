@@ -115,6 +115,8 @@ def follow_up_node(state: ResearchState) -> dict:
             ResearchTask(
                 query=query,
                 objective=f"Investigate research gap: {query}",
+                is_critical=False,
+                task_origin="follow_up",
             )
         )
 

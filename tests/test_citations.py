@@ -11,6 +11,7 @@ from research_agent.utils.citations import (
     validate_citations,
     build_citation_map,
     build_references,
+    calculate_citation_validity,
 )
 
 
@@ -171,3 +172,83 @@ def test_build_references_empty():
     result = build_references({}, {})
 
     assert result == []
+
+@pytest.mark.parametrize(
+    "citation_groups, available_ids, expected",
+    [
+        (
+            [["source-1", "source-2"]],
+            ["source-1", "source-2"],
+            1.0,
+        ),
+        (
+            [["source-3", "source-4"]],
+            ["source-1", "source-2"],
+            0.0,
+        ),
+        (
+            [["source-1", "source-2", "source-3", "source-4"]],
+            ["source-1", "source-2"],
+            0.5,
+        ),
+        (
+            [["source-1"], ["source-1"]],
+            ["source-1"],
+            1.0,
+        ),
+        (
+            [["source-1", "source-2"], ["source-1"]],
+            ["source-1"],
+            2 / 3,
+        ),
+        (
+            [["source-1"]],
+            [],
+            0.0,
+        ),
+    ],
+)
+def test_calculate_citation_validity(
+    citation_groups, available_ids, expected
+):
+    """Verify citation validity across different reports."""
+
+    # Create the available evidence.
+    evidence = [
+        Evidence(
+            source_id=source_id,
+            title="Research Paper",
+            url=f"https://example.com/{source_id}",
+            content="Sample research content.",
+            search_query="Agentic AI",
+        )
+        for source_id in available_ids
+    ]
+
+    # Create findings with the specified citations.
+    findings = [
+        ReportFinding(
+            heading=f"Finding {index + 1}",
+            content="Sample research finding.",
+            source_ids=source_ids,
+        )
+        for index, source_ids in enumerate(citation_groups)
+    ]
+
+    # Create the research report.
+    report = ResearchReport(
+        title="Agentic AI Research",
+        executive_summary="Research summary.",
+        findings=findings,
+        limitations=[],
+        conclusion="Research conclusion.",
+    )
+
+    evidence_map = build_evidence_map(evidence)
+
+    result = calculate_citation_validity(
+        report,
+        evidence_map,
+    )
+
+    assert result == pytest.approx(expected)

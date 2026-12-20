@@ -61,3 +61,28 @@ def build_references(
         references.append(reference)
 
     return references
+
+def calculate_citation_validity(
+    report: ResearchReport,
+    evidence_map: dict[str, Evidence],
+) -> float:
+    """Calculate the proportion of valid citation occurrences."""
+
+    total_citations = 0
+    valid_citations = 0
+
+    # Examine every citation in every finding.
+    for finding in report.findings:
+        for source_id in finding.source_ids:
+
+            total_citations += 1
+
+            # Check whether the cited source exists.
+            if source_id in evidence_map:
+                valid_citations += 1
+
+    # Prevent division by zero.
+    if total_citations == 0:
+        return 0.0
+
+    return valid_citations / total_citations

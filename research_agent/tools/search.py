@@ -7,6 +7,8 @@ from tavily import TavilyClient
 # Import our centralized application settings.
 from research_agent.config import get_settings
 
+from research_agent.utils.source_quality import assess_source_quality
+
 # Import our evidence model for structured data validation.
 from research_agent.models import Evidence
 
@@ -59,16 +61,22 @@ def search_web(query: str, timeout: float | None = None):
     return response
 
 def result_to_evidence(result: dict, query: str) -> Evidence:
-    """Convert a Tavily search result into a validated Evidence object."""
+    """Convert a Tavily result into validated evidence with source metadata."""
 
-    # Create an Evidence object using data returned by Tavily.
-    return Evidence(
+    # Validate the original search result.
+    evidence = Evidence(
         title=result.get("title"),
         url=result.get("url"),
         content=result.get("content"),
         search_query=query,
         relevance_score=result.get("score"),
     )
+
+    # Assess the quality of the validated source.
+    source_quality = assess_source_quality(str(evidence.url))
+
+    # Return evidence with additional source metadata.
+    return evidence.model_copy(update=source_quality)
 
 def process_search_response(
     response: dict,

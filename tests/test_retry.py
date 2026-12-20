@@ -2,6 +2,7 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 import pytest
+from langchain_core.exceptions import OutputParserException
 from time import monotonic
 from research_agent.config import Settings
 from research_agent.utils.budget import BudgetExceededError
@@ -1004,3 +1005,43 @@ def test_report_uses_final_reserved_llm_call():
         "Generate report",
         timeout=15.0,
     )
+
+
+@pytest.mark.parametrize(
+    "message, expected_delay",
+    [
+        ("Please try again in 37.5ms", 1.0375),
+        ("Please try again in 500ms", 1.5),
+        ("Please try again in 5s", 6.0),
+        ("Please try again in 2.5s", 3.5),
+    ],
+)
+def test_retry_delay_supports_time_units(message, expected_delay):
+    error = Exception(message)
+
+    assert get_retry_delay(error) == pytest.approx(expected_delay)
+
+@patch("research_agent.utils.budget.monotonic", return_value=100)
+@patch("research_agent.utils.retry.sleep")
+def test_retry_recovers_from_output_parsing_error(
+    mock_sleep,
+    mock_time,
+):
+    """Verify recovery from an invalid structured LLM response."""
+
+    generator = Mock()
+
+    generator.invoke.side_effect = [
+        OutputParserException("Missing required fields"),
+        "Success",
+    ]
+
+    result, count, error = invoke_with_retry(
+        generator, "Test prompt", 0, 0
+    )
+
+    assert result == "Success"
+    assert count == 2
+    assert error is None
+    assert generator.invoke.call_count == 2
+    mock_sleep.assert_called_once()

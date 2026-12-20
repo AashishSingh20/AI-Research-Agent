@@ -1,10 +1,25 @@
+
 # Deep Research Agent
 
 An agentic AI research system that autonomously plans research tasks, searches the web, collects evidence, evaluates research completeness, performs iterative research, and generates structured reports with validated source references using LangGraph.
 
 ## Project Objective
 
-Build a reliable AI research agent capable of conducting multi-step research and generating structured reports with traceable citations, controlled resource consumption, and graceful failure recovery.
+Build a reliable AI research agent capable of conducting multi-step research and generating evidence-grounded reports with traceable citations, controlled resource consumption, systematic quality evaluation, and graceful failure recovery.
+
+## Current Project Status
+
+| Metric | Result |
+|---|---:|
+| Automated tests | 705 passing |
+| Statement coverage | 97% |
+| Benchmark dataset | 6 cases |
+| Latest live benchmark coverage | 100% |
+| Latest live benchmark groundedness | 100% |
+| Latest agent execution duration | 18.91 seconds |
+| Latest benchmark unresolved agent errors | 0 |
+
+Benchmark results represent individual experimental runs. Estimated research coverage and LLM-based groundedness scores are not guarantees of factual accuracy.
 
 ## Implemented Features
 
@@ -20,9 +35,15 @@ Build a reliable AI research agent capable of conducting multi-step research and
 
 ### Evidence Evaluation and Iterative Research
 
-- LLM-based evidence relevance, credibility, and coverage assessment.
+- Evidence relevance and source credibility metadata.
+- Heuristic source credibility assessment.
+- Source domain and source type identification.
+- Objective-level evidence assessment.
+- Deterministic coverage score calculation from validated objective assessments.
 - Missing and conflicting information identification.
 - Critical information gating.
+- Preservation of unresolved critical information.
+- Evidence-backed critical gap resolution.
 - Automatic follow-up research task generation.
 - Duplicate search query prevention.
 - Iterative research using conditional LangGraph routing.
@@ -33,9 +54,28 @@ Build a reliable AI research agent capable of conducting multi-step research and
 - Executive summary, research findings, limitations, and conclusion.
 - Source ID validation and automatic citation numbering.
 - Reference generation from collected evidence.
+- Citation validation against evidence actually supplied to the reporter.
+- Explicit disclosure of incomplete research.
+- Disclosure of unavailable evidence evaluation.
+- Preservation of previously identified critical gaps.
+- Evidence context limitation disclosure.
 - Separate research completion and report generation statuses.
 - Fallback report generation without additional LLM calls.
 - Automatic Markdown report storage with unique filenames.
+
+### Research Quality Evaluation
+
+- Objective-based research coverage measurement.
+- Source credibility and diversity assessment utilities.
+- Citation correctness validation.
+- Finding-level evidence groundedness assessment.
+- Detection of supported, partially supported, unsupported, and contradicted findings.
+- Structured groundedness score calculation.
+- Preservation of structured reports and their exact evidence context for evaluation.
+- Benchmark dataset covering six research scenarios.
+- Live and controlled benchmark execution.
+- Expected versus actual research behaviour comparison.
+- JSON benchmark result storage.
 
 ### Reliability and Resource Management
 
@@ -43,8 +83,10 @@ Build a reliable AI research agent capable of conducting multi-step research and
 - Configurable application logging.
 - External API error classification.
 - Budget-aware retries for LLM and search requests.
+- Structured output parsing error recovery.
 - Exponential backoff with configurable jitter.
 - Provider-specified retry delay handling.
+- Retry delay parsing for seconds and milliseconds.
 - Search, LLM, iteration, and execution-time budgets.
 - Dynamic request timeout calculation.
 - Reserved time and LLM resources for report generation.
@@ -85,28 +127,68 @@ flowchart TD
     O --> S[End]
 ```
 
+Groundedness assessment is performed separately during benchmark evaluation rather than as a mandatory node in the normal research workflow.
+
 ## Research Workflow
 
 1. Validate application configuration and initialize the research state.
 2. Generate structured research tasks using the planner.
 3. Search the web and collect validated evidence.
 4. Prepare an optimized evidence context for evaluation.
-5. Evaluate evidence coverage and identify unresolved information.
-6. Check termination conditions and available execution budgets.
-7. Generate follow-up research tasks when necessary.
-8. Repeat research while sufficient resources remain.
-9. Generate a structured report or a fallback report.
-10. Validate citation IDs and format the report.
-11. Save the report as a Markdown file.
-12. Display execution metrics and resource utilization.
+5. Evaluate evidence against individual research objectives.
+6. Calculate estimated objective coverage and identify unresolved information.
+7. Check termination conditions and available execution budgets.
+8. Generate follow-up research tasks when necessary.
+9. Repeat research while sufficient resources remain.
+10. Generate a structured report or a fallback report.
+11. Validate citation IDs and format the structured report.
+12. Save the report as a Markdown file.
+13. Display execution metrics and resource utilization.
 
-## Critical Information Gating
+## Evidence Evaluation
+
+### Objective-Based Coverage
+
+The evaluator assesses each initial research objective using the supplied evidence.
+
+| Assessment | Score |
+|---|---:|
+| Adequate | 1.0 |
+| Partially adequate | 0.5 |
+| Inadequate | 0.0 |
+
+The application calculates the coverage score as the mean of validated initial objective assessment scores.
+
+Missing, invalid, or unsupported positive objective assessments are treated conservatively.
+
+This approach reduces reliance on an arbitrary overall coverage score generated directly by the LLM.
+
+However, the underlying objective assessments remain LLM-dependent.
+
+### Critical Information Gating
 
 A high coverage score alone does not guarantee sufficient research.
 
-If the evaluator identifies missing critical information, the agent continues researching whenever execution budgets allow.
+If critical research objectives remain unresolved, the agent continues researching whenever execution budgets allow.
 
-Unresolved critical information identified by the evaluator is preserved when research terminates because of execution limits.
+Previously identified additional critical gaps are preserved unless an explicit resolution with valid supporting source IDs is supplied.
+
+Valid supporting source IDs establish traceability, not independent semantic verification of gap resolution.
+
+### Source Quality
+
+Collected evidence can contain:
+
+- Source domain.
+- Source type.
+- Relevance score.
+- Credibility score.
+
+Source credibility is estimated using heuristic signals.
+
+These signals assist evidence evaluation but do not independently establish source accuracy or trustworthiness.
+
+Source quality utilities also support source diversity assessment.
 
 ## Citation Management
 
@@ -116,11 +198,35 @@ The citation management system:
 
 - Validates cited source IDs.
 - Rejects unknown source IDs.
+- Restricts citations to evidence supplied to the reporter.
 - Assigns citation numbers in order of first appearance.
 - Reuses citation numbers for repeated sources.
 - Generates references using original source titles and URLs.
 
 Citation validation ensures source traceability but does not independently verify factual support for every claim.
+
+## Groundedness Assessment
+
+Groundedness assessment evaluates whether research findings are supported by their cited evidence.
+
+Each finding is assessed independently.
+
+| Classification | Score |
+|---|---:|
+| Supported | 1.0 |
+| Partially supported | 0.5 |
+| Unsupported | 0.0 |
+| Contradicted | 0.0 |
+
+The overall groundedness score is calculated as the mean of individual finding scores.
+
+The groundedness evaluator receives the structured findings and their cited evidence rather than the entire collected evidence pool.
+
+Groundedness assessment is currently performed during benchmarking.
+
+It uses a separate LLM request with bounded retry handling and is not included in normal research execution metrics.
+
+The scoring scheme is heuristic and has not been independently calibrated against human annotations.
 
 ## Reliability and Failure Recovery
 
@@ -141,6 +247,10 @@ The logging level is configurable through application settings.
 
 External API errors are classified to distinguish retryable failures from non-retryable failures.
 
+Structured output parsing failures are also recognized as retryable errors.
+
+Ordinary validation errors are not automatically treated as retryable.
+
 This prevents unnecessary retries and enables more predictable failure handling.
 
 ### Controlled Retries
@@ -151,6 +261,7 @@ The retry system:
 
 - Supports configurable exponential backoff and jitter.
 - Uses provider-specified retry delays when available.
+- Supports retry delay messages expressed in seconds or milliseconds.
 - Allows a configurable number of additional attempts.
 - Checks remaining execution time and API call budgets.
 - Tracks attempted API requests.
@@ -173,7 +284,9 @@ Evidence preparation uses configurable per-source and aggregate character limits
 The optimization process:
 
 - Prioritizes evidence associated with critical research tasks.
-- Uses available relevance scores to prioritize evidence.
+- Prioritizes follow-up evidence to improve representation of newly researched information.
+- Attempts to represent remaining research queries.
+- Uses available relevance scores to prioritize additional evidence.
 - Shortens individual evidence content when necessary.
 - Restricts the total serialized evidence context.
 - Tracks included, omitted, and shortened evidence.
@@ -184,7 +297,7 @@ Character-based limits are not equivalent to exact model token limits.
 
 ### Output Optimization
 
-The reporter uses concise output instructions and low reasoning effort to reduce completion token consumption.
+The reporter uses concise output instructions, explicit mandatory output fields, and low reasoning effort to reduce unnecessary token consumption and structured output ambiguity.
 
 ### Graceful Execution Recovery
 
@@ -204,7 +317,9 @@ Recovery is limited to available state snapshots. Work performed inside an unfin
 
 If structured report generation fails or is blocked by execution limits, the agent generates a basic report using collected evidence without requiring another LLM request.
 
-Research completion and report synthesis are treated separately. Sufficient evidence may be available even when a complete synthesized report cannot be generated.
+Research completion and report synthesis are treated separately.
+
+Sufficient evidence may be available even when a complete synthesized report cannot be generated.
 
 ### Execution Metrics
 
@@ -233,7 +348,7 @@ The CLI displays:
 | Search timeout | 30 seconds |
 | LLM request timeout | 30 seconds |
 | Evidence context length per source | 800 characters |
-| Aggregate serialized evidence context | 24,000 characters |
+| Aggregate serialized evidence context | 12,000 characters |
 | Maximum retries per request | 2 |
 | Retry base delay | 1 second |
 | Maximum exponential backoff delay | 60 seconds |
@@ -244,7 +359,7 @@ The CLI displays:
 | Reporter reasoning effort | Low |
 | Logging level | INFO |
 
-These settings are configurable through environment variables.
+Application configuration settings are configurable through environment variables. Reporter reasoning effort is configured in the reporter implementation.
 
 ## Technology Stack
 
@@ -263,6 +378,7 @@ These settings are configurable through environment variables.
 | Pytest | Automated testing |
 | pytest-cov | Test coverage measurement |
 | Markdown | Research report format |
+| JSON | Benchmark dataset and results |
 
 ## Installation
 
@@ -280,7 +396,14 @@ Copy-Item .env.example .env
 
 Configure the required API keys inside `.env`.
 
+```env
+GROQ_API_KEY=your_groq_api_key
+TAVILY_API_KEY=your_tavily_api_key
+```
+
 The current research workflow uses Groq and Tavily.
+
+Never commit actual API keys to version control.
 
 ## Running the Research Agent
 
@@ -301,41 +424,105 @@ reports/
 Example filename:
 
 ```text
-research_20261210_224313_497b01f8.md
+research_20261221_005909_eec8bcaa.md
 ```
 
 Generated reports, environment secrets, and test coverage artifacts are excluded from Git version control.
+
+## Benchmarking
+
+The benchmark framework evaluates research execution, resource consumption, research completeness, and finding-level groundedness.
+
+### Benchmark Dataset
+
+The dataset is stored in:
+
+```text
+benchmarks/dataset.json
+```
+
+| Benchmark | Category | Purpose |
+|---|---|---|
+| BM-01 | Simple factual | Vector search explanation |
+| BM-02 | Multi-part research | RAG architecture and limitations |
+| BM-03 | Comparative research | RAG, fine-tuning, and long-context LLM comparison |
+| BM-04 | Source-sensitive research | Original Transformer architecture |
+| BM-05 | Incomplete research | Behaviour under a restricted search budget |
+| BM-06 | Conflicting evidence | Handling contradictory controlled evidence |
+
+The dataset includes expected research objectives, reference facts, expected behaviour, and reference URLs where applicable.
+
+BM-06 uses synthetic conflicting evidence rather than live web search.
+
+### Run All Benchmarks
+
+```powershell
+uv run python -m benchmarks.runner
+```
+
+### Run an Individual Benchmark
+
+```powershell
+uv run python -m benchmarks.runner --case BM-01
+```
+
+Live benchmarks require external API access and may consume provider quotas.
+
+### Benchmark Results
+
+Results are stored in:
+
+```text
+benchmarks/results/
+```
+
+Each result records:
+
+- Benchmark identifier and category.
+- Research question.
+- Execution mode.
+- Execution metrics.
+- Groundedness assessment status and score.
+- Expected research behaviour.
+- Actual research behaviour.
+- Implemented behaviour checks.
+- Generated report path.
+
+The benchmark runner currently automates research completeness checks and expected termination reason checks where applicable.
+
+Other expected research quality requirements require additional inspection.
+
+The controlled benchmark mode simulates evidence collection and does not exercise the complete live search workflow.
 
 ## Testing
 
 Run the automated test suite:
 
 ```powershell
-uv run python -m pytest tests/ -v
+uv run python -m pytest -q
 ```
 
 Run tests with statement coverage measurement:
 
 ```powershell
-uv run python -m pytest --cov=research_agent --cov=main --cov-report=term-missing -q
+uv run python -m pytest --cov=research_agent --cov=benchmarks --cov=main --cov-report=term-missing -q
 ```
 
 ### Test Coverage
 
-Observed results on December 16, 2026:
+Observed results on December 21, 2026:
 
 | Metric | Result |
 |---|---:|
-| Total test cases | 467 |
-| Passed | 467 |
+| Total test cases | 705 |
+| Passed | 705 |
 | Failed | 0 |
-| Statement coverage | 98% |
-| Total executable statements | 1,050 |
-| Covered statements | 1,028 |
-| Uncovered statements | 22 |
-| Test execution duration | 4.47 seconds |
+| Statement coverage | 97% |
+| Total executable statements | 1,446 |
+| Covered statements | 1,404 |
+| Uncovered statements | 42 |
 
-### Critical Component Coverage
+### Component Coverage
 
 | Component | Statement Coverage |
 |---|---:|
@@ -343,22 +530,33 @@ Observed results on December 16, 2026:
 | Execution recovery | 100% |
 | Graph orchestration | 100% |
 | Data models | 100% |
+| State management | 100% |
 | Follow-up research | 100% |
 | Conditional routing | 100% |
 | Budget management | 100% |
 | Error classification | 100% |
-| Citation management | 100% |
+| Evaluation utilities | 100% |
+| Groundedness utilities | 100% |
+| Source quality utilities | 100% |
 | Logging utilities | 100% |
 | Execution metrics | 100% |
 | Reporter | 98% |
 | Context optimization | 98% |
+| Citation management | 97% |
 | Retry mechanism | 97% |
 | Evaluator | 97% |
+| CLI | 97% |
+| Search integration | 96% |
+| Planner | 95% |
 | Researcher | 94% |
+| Benchmark runner | 83% |
+| LLM client | 71% |
 
-The automated test suite covers configuration, models, state management, planning, evidence collection, evaluation, follow-up research, graph integration, citation management, reporting, context optimization, retries, budget enforcement, failure recovery, logging, execution metrics, and CLI behaviour.
+The automated test suite covers configuration, models, state management, planning, evidence collection, evaluation, follow-up research, graph integration, citation management, reporting, context optimization, retries, budget enforcement, failure recovery, logging, execution metrics, source quality, groundedness, benchmark execution, and CLI behaviour.
 
-Statement coverage measures executed code, not complete behavioural correctness. External API behaviour and research quality require additional validation.
+Statement coverage measures executed code, not complete behavioural correctness.
+
+External API behaviour and research quality require additional validation.
 
 ## Live Research Validation
 
@@ -457,28 +655,120 @@ All three experiments satisfied their planned execution reliability criteria.
 
 Multiple research rounds have also been verified through mocked integration tests.
 
-The reported coverage scores represent LLM estimates rather than independently measured research accuracy.
+### Day 7 — Research Quality and Benchmark Evaluation
+
+Benchmark: BM-01
+
+Research question:
+
+> What is vector search and how does it work?
+
+#### Observed Problems
+
+Initial benchmark experiments identified:
+
+- Provider token-per-minute limits.
+- HTTP 429 rate-limit errors.
+- Oversized LLM requests.
+- Structured output responses missing required fields.
+- Insufficient representation of follow-up evidence.
+- Groundedness assessment failures caused by rate limits.
+
+#### Implemented Improvements
+
+- Reduced the default serialized evidence context limit from 24,000 to 12,000 characters.
+- Added retry handling for structured output parsing errors.
+- Improved provider retry delay parsing.
+- Prioritized evidence from critical, follow-up, and remaining research queries.
+- Added bounded retries to groundedness assessment.
+- Simplified the reporter prompt and explicitly listed required output fields.
+
+#### Comparative Experimental Results
+
+| Metric | Earlier Run | Intermediate Run | Final Run |
+|---|---:|---:|---:|
+| Agent execution duration | Approx. 117s | 32.27s | 18.91s |
+| Estimated coverage | 62.5% | 100% | 100% |
+| Research iterations | 3 | 1 | 1 |
+| Search calls | 8 | 4 | 4 |
+| Agent LLM calls | 10 | 5 | 4 |
+| Evidence collected | 40 | 20 | 20 |
+| Research complete | No | Yes | Yes |
+| Structured report | Yes | No | Yes |
+| Fallback report | No | Yes | No |
+| Unresolved agent errors | 0 | 1 | 0 |
+| Groundedness assessment | Failed | Skipped | Successful |
+| Groundedness score | N/A | N/A | 1.0 |
+
+#### Final Benchmark Results
+
+| Metric | Observed Result |
+|---|---:|
+| Completed research tasks | 4/4 |
+| Evidence collected | 20 |
+| Estimated objective coverage | 100% |
+| Research findings | 5 |
+| Supported findings | 5 |
+| Groundedness score | 1.0 |
+| Agent execution duration | 18.906 seconds |
+| Research iterations | 1/3 |
+| Search calls | 4/15 |
+| Agent LLM calls | 4/20 |
+| Execution-time budget utilization | 6.30% |
+| Search budget utilization | 26.67% |
+| LLM budget utilization | 20% |
+| Unresolved agent errors | 0 |
+| Termination reason | evidence_sufficient |
+| Structured report generation | Successful |
+| Citation ID validation | Successful |
+| Report storage | Successful |
+| Research completeness check | Passed |
+
+The final run successfully recovered from an HTTP 429 error during report generation and another HTTP 429 error during groundedness assessment.
+
+All five findings were classified as supported by the groundedness evaluator.
+
+Groundedness assessment was executed separately and took approximately 24 additional seconds. Its API calls and duration are excluded from the main agent execution metrics.
+
+#### Experimental Interpretation
+
+Compared with the earlier observed run, the final run used fewer research iterations, fewer search calls, fewer agent LLM calls, and less agent execution time.
+
+These are descriptive comparisons between individual runs rather than controlled statistical measurements.
+
+The results do not establish that the implemented changes alone caused the observed differences.
+
+The full six-case benchmark dataset has not yet been successfully validated through complete experiments.
+
+Independent factual verification and human-calibrated groundedness evaluation remain future work.
 
 ## Current Limitations
 
-- Evidence coverage and credibility assessments depend on the LLM.
-- Evaluator reasoning and structured missing-information fields may be inconsistent.
-- Reports may not explicitly disclose every uncompleted research objective.
-- Citation validation verifies source IDs rather than factual support for every claim.
-- Source credibility is not independently verified.
+- Research objective assessments remain dependent on LLM judgement.
+- Estimated objective coverage does not measure independently verified factual accuracy.
+- Source credibility scores are heuristic and are not independently verified.
+- Citation ID validation establishes traceability rather than semantic factual support.
+- Groundedness assessment is LLM-based and may misclassify findings.
+- Groundedness scoring has not been calibrated against human annotations.
+- Groundedness assessment is currently limited to benchmark execution.
+- Benchmark behaviour checks do not automatically validate every expected quality requirement.
+- Controlled evidence benchmarks simulate parts of the research workflow.
+- The full benchmark dataset requires further live and controlled validation.
 - Evidence deduplication is URL-based rather than semantic.
 - Search query deduplication uses basic text normalization.
-- Context truncation may remove relevant information.
+- Critical gap resolution relies partly on LLM judgement and text matching.
+- Context truncation and omission may remove relevant information.
 - Character-based context limits do not guarantee compliance with model token limits.
 - Execution-time checks do not enforce a strict end-to-end deadline.
 - Actual provider timeout enforcement requires further live validation.
 - Execution recovery preserves available state snapshots rather than unfinished node operations.
 - Persistent checkpointing and process-level crash recovery are not implemented.
 - Execution counters may omit work performed inside an unexpectedly interrupted node.
-- Structured report generation remains dependent on provider availability and token limits.
+- Structured report generation remains dependent on provider availability, rate limits, and valid structured responses.
 - Fallback reports may become lengthy because they preserve collected evidence.
-- Live validation of multiple research iterations is pending.
-- Independent research quality evaluation and benchmarking are pending.
+- Separate benchmark assessment calls can extend total execution time beyond the normal research execution budget.
+- Independent validation of benchmark reference facts remains pending.
+- Experimental results are not yet statistically representative.
 
 ## Development Progress
 
@@ -488,7 +778,7 @@ The reported coverage scores represent LLM estimates rather than independently m
 - [x] Day 4 — Evidence evaluation, critical gap identification and iterative research
 - [x] Day 5 — Report generation and citation validation
 - [x] Day 6 — Advanced reliability and execution controls
-- [ ] Day 7 — System evaluation and benchmarking
+- [x] Day 7 — System evaluation and benchmarking framework
 - [ ] Day 8 — Streamlit user interface
 - [ ] Day 9 — Documentation and packaging
 - [ ] Day 10 — Final validation
@@ -498,8 +788,12 @@ The reported coverage scores represent LLM estimates rather than independently m
 
 Under active development.
 
-The core agentic research workflow, structured report generation, resource management, retry mechanisms, execution recovery, and observability features have been implemented.
+The core agentic research workflow, structured report generation, research quality evaluation, resource management, retry mechanisms, execution recovery, observability, and benchmark framework have been implemented.
 
-The automated test suite contains 467 passing tests with 98% statement coverage. Live experiments have verified normal execution, rate-limit recovery, search budget enforcement, and fallback report generation under LLM budget exhaustion.
+The automated test suite contains 705 passing tests with 97% statement coverage.
 
-Further development will focus on research quality, systematic evaluation, benchmarking, user experience, packaging, and deployment.
+Live experiments have verified normal execution, iterative research, rate-limit recovery, search budget enforcement, fallback reporting, structured report generation, and successful LLM-based groundedness assessment.
+
+The latest BM-01 experiment completed research and structured report generation in 18.91 seconds with 100% estimated objective coverage, a groundedness score of 1.0, and zero unresolved agent errors.
+
+Further development will focus on the user interface, packaging, broader validation, and deployment.

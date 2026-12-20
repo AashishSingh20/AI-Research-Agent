@@ -166,7 +166,7 @@ def test_critical_query_coverage():
     result = prioritize_evidence(evidence, tasks)
 
     assert [item.source_id for item in result] == [
-        "A", "C", "B", "D"
+        "A", "C", "D", "B"
     ]
 
 
@@ -321,3 +321,64 @@ def test_exact_context_boundary():
 
     assert result.included_count == 0
     assert result.omitted_count == 1
+
+def test_prepare_evidence_context_preserves_source_quality():
+    """Verify that source quality metadata survives context preparation."""
+
+    evidence = Evidence(
+        title="Transformer Research",
+        url="https://arxiv.org/abs/1706.03762",
+        content="Sample research content",
+        search_query="Transformer architecture",
+        relevance_score=0.92,
+        source_domain="arxiv.org",
+        source_type="academic",
+        credibility_score=0.85,
+    )
+
+    result = prepare_evidence_context([evidence])
+
+    assert len(result) == 1
+
+    prepared = result[0]
+
+    assert prepared["relevance_score"] == 0.92
+    assert prepared["source_domain"] == "arxiv.org"
+    assert prepared["source_type"] == "academic"
+    assert prepared["credibility_score"] == 0.85
+    assert prepared["source_id"] == evidence.source_id
+
+def test_follow_up_evidence_prioritized():
+    """Verify that follow-up evidence receives context priority."""
+
+    evidence = [
+        create_evidence("A", "Critical", 0.98),
+        create_evidence("B", "Critical", 0.95),
+        create_evidence("C", "Follow-up", 0.80),
+        create_evidence("D", "Optional", 0.90),
+    ]
+
+    tasks = [
+        ResearchTask(
+            query="Critical",
+            objective="Research critical requirement",
+            is_critical=True,
+        ),
+        ResearchTask(
+            query="Optional",
+            objective="Research additional information",
+            is_critical=False,
+        ),
+        ResearchTask(
+            query="Follow-up",
+            objective="Investigate missing information",
+            is_critical=False,
+            task_origin="follow_up",
+        ),
+    ]
+
+    result = prioritize_evidence(evidence, tasks)
+
+    assert [item.source_id for item in result] == [
+        "A", "C", "D", "B"
+    ]

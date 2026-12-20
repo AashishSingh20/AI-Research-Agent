@@ -350,7 +350,7 @@ def test_default_context_settings(monkeypatch):
     )
 
     assert settings.max_evidence_content_length == 800
-    assert settings.max_evidence_context_chars == 24000
+    assert settings.max_evidence_context_chars == 12000
 
 
 def test_custom_context_settings():

@@ -59,18 +59,25 @@ def get_retry_delay(
             except (ValueError, TypeError):
                 pass
 
+
     # Priority 2: Extract the waiting time from the error message.
     match = re.search(
-        r"try again in\s+(\d+(?:\.\d+)?)s",
+        r"try again in\s+(\d+(?:\.\d+)?)(ms|s)\b",
         str(error),
         re.IGNORECASE,
     )
 
     if match:
         delay = float(match.group(1))
+        unit = match.group(2).lower()
+
+        # Convert milliseconds into seconds.
+        if unit == "ms":
+            delay /= 1000
 
         if math.isfinite(delay):
             return delay + 1.0
+
 
     # Priority 3: Use a conservative delay for rate-limit errors.
     if classify_error(error).value == "rate_limit":

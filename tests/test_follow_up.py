@@ -256,8 +256,10 @@ def test_follow_up_with_critical_gaps():
     assert task.query == "AI patient safety risks"
 
     # Verify that the task is pending and marked as critical.
+    # Verify that the task is a pending follow-up search.
     assert task.status == TaskStatus.PENDING
-    assert task.is_critical is True
+    assert task.is_critical is False
+    assert task.task_origin == "follow_up"
 
     # Verify that the original state remains unchanged.
     assert state["research_tasks"] == []

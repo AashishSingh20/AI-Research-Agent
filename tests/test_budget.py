@@ -179,3 +179,33 @@ def test_research_llm_blocking_reason(
     )
 
     assert result == expected
+
+@pytest.mark.parametrize(
+    "elapsed,expected",
+    [
+        (269.999, None),
+        (270, "research_time_budget_exhausted"),
+        (299.999, "research_time_budget_exhausted"),
+        (300, "execution_time_exceeded"),
+        (300.001, "execution_time_exceeded"),
+    ],
+)
+def test_fractional_start_time_deadline(
+    monkeypatch, elapsed, expected
+):
+    """Prevent floating-point deadline regression."""
+
+    # Use the timestamp that exposed the precision bug.
+    start_time = 16300.005
+
+    # Simulate the current monotonic timestamp.
+    monkeypatch.setattr(
+        "research_agent.utils.budget.monotonic",
+        lambda: start_time + elapsed,
+    )
+
+    result = get_research_time_blocking_reason(
+        start_time=start_time,
+    )
+
+    assert result == expected

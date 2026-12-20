@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     # Maximum combined characters in serialized evidence context,
     # including evidence metadata and JSON formatting.
     max_evidence_context_chars: int = Field(
-        default=24000,
+        default=12000,
         ge=2,
     )
 

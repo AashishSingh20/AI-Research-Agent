@@ -5,7 +5,9 @@ from research_agent.models import (
     ResearchTask,
     Evidence,
     EvaluationResult,
+    ResearchReport,
 )
+
 
 class ResearchState(TypedDict):
     """Shared state of the research agent workflow."""
@@ -14,7 +16,10 @@ class ResearchState(TypedDict):
 
     research_tasks: list[ResearchTask]
     evidence: list[Evidence]
-    evaluation: EvaluationResult | None  #This means the evaluation can contain either an Evaluation Result object or None
+    evaluation: EvaluationResult | None
+
+    # NEW: Preserve the most recent successful evaluation.
+    last_successful_evaluation: EvaluationResult | None
 
     iteration_count: int
     search_call_count: int
@@ -28,6 +33,11 @@ class ResearchState(TypedDict):
     final_report: str
     report_path: str | None
 
+    # Preserve structured report for quality evaluation.
+    structured_report: ResearchReport | None
+
+    # Preserve the exact evidence supplied to the reporter.
+    report_evidence: list[Evidence]
 
 def initialize_state(question: str) -> ResearchState:
     """Create a fresh state for a research execution."""
@@ -42,6 +52,10 @@ def initialize_state(question: str) -> ResearchState:
         "research_tasks": [],
         "evidence": [],
         "evaluation": None,
+
+        # NEW: No successful evaluation exists initially.
+        "last_successful_evaluation": None,
+
         "iteration_count": 0,
         "search_call_count": 0,
         "llm_call_count": 0,
@@ -50,5 +64,6 @@ def initialize_state(question: str) -> ResearchState:
         "termination_reason": None,
         "final_report": "",
         "report_path": None,
+        "structured_report": None,
+        "report_evidence": [],
     }
-

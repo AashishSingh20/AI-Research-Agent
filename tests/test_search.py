@@ -266,3 +266,54 @@ def test_search_web_custom_timeout(timeout):
 
         # Verify that the response is preserved.
         assert response == fake_response
+
+@pytest.mark.parametrize(
+    "url, domain, source_type, credibility",
+    [
+        (
+            "https://arxiv.org/abs/1706.03762",
+            "arxiv.org",
+            "academic",
+            0.85,
+        ),
+        (
+            "https://www.nasa.gov/research",
+            "nasa.gov",
+            "government",
+            0.90,
+        ),
+        (
+            "https://example.com/article",
+            "example.com",
+            "unknown",
+            0.50,
+        ),
+    ],
+)
+def test_result_to_evidence_source_quality(
+    url, domain, source_type, credibility
+):
+    """Verify automatic source quality enrichment."""
+
+    result = {
+        "title": "Sample Research",
+        "url": url,
+        "content": "Sample research content",
+        "score": 0.92,
+    }
+
+    evidence = result_to_evidence(
+        result,
+        "Sample research query",
+    )
+
+    # Verify new source metadata.
+    assert evidence.source_domain == domain
+    assert evidence.source_type == source_type
+    assert evidence.credibility_score == credibility
+
+    # Verify original evidence remains unchanged.
+    assert evidence.relevance_score == 0.92
+    assert evidence.title == "Sample Research"
+    assert evidence.content == "Sample research content"
+    assert evidence.search_query == "Sample research query"

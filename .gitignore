@@ -26,3 +26,6 @@ dist/
 .coverage.*
 htmlcov/
 coverage.xml
+
+# Generated benchmark results
+benchmarks/results/

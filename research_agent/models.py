@@ -3,13 +3,12 @@ from typing import Annotated
 from uuid import uuid4
 
 from pydantic import BaseModel, Field, HttpUrl, StringConstraints
-
+from typing import Literal
 
 NonEmptyString = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1),
 ]
-
 
 class TaskStatus(str, Enum):
     """Possible execution states of a research task."""
@@ -28,6 +27,10 @@ class ResearchTask(BaseModel):
     status: TaskStatus = TaskStatus.PENDING
     is_critical: bool = True
 
+    # Identify whether the task belongs to the initial
+    # research plan or a follow-up research iteration.
+    task_origin: Literal["initial", "follow_up"] = "initial"
+
 
 class Evidence(BaseModel):
     """Evidence collected from an external research source."""
@@ -39,17 +42,83 @@ class Evidence(BaseModel):
     url: HttpUrl
     content: NonEmptyString
     search_query: NonEmptyString
+
     relevance_score: float | None = Field(
         default=None,
         ge=0.0,
         le=1.0,
     )
 
+    # Hostname of the research source.
+    source_domain: NonEmptyString | None = None
+
+    # Category of the research source.
+    source_type: NonEmptyString = "unknown"
+
+    # Estimated credibility based on source characteristics.
+    credibility_score: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+    )
+
+ObjectiveAssessmentStatus = Literal[
+    "adequate",
+    "partially_adequate",
+    "inadequate",
+]
+
+class ObjectiveAssessment(BaseModel):
+    """Represent evidence coverage of an individual research objective."""
+
+    task_id: NonEmptyString
+
+    status: ObjectiveAssessmentStatus
+
+    supporting_source_ids: list[NonEmptyString]
+
+    reasoning: NonEmptyString
+
+class CriticalGapResolution(BaseModel):
+    """Represent a previously identified critical gap resolved by evidence."""
+
+    gap: NonEmptyString
+
+    supporting_source_ids: list[NonEmptyString] = Field(
+        min_length=1,
+    )
+
+    reasoning: NonEmptyString
+
+class RawEvaluationResult(BaseModel):
+    """Represent the unverified evaluation returned by the LLM."""
+
+    objective_assessments: list[ObjectiveAssessment]
+
+    is_sufficient: bool
+
+    missing_information: list[NonEmptyString]
+
+    critical_missing_information: list[NonEmptyString]
+
+    resolved_critical_gaps: list[CriticalGapResolution] = Field(
+        default_factory=list
+    )
+
+    conflicting_information: list[NonEmptyString]
+
+    suggested_queries: list[NonEmptyString]
+
+    reasoning: NonEmptyString
 
 class EvaluationResult(BaseModel):
     is_sufficient: bool
 
     coverage_score: float = Field(ge=0.0, le=1.0)
+
+    objective_assessments: list[ObjectiveAssessment] = Field(
+        default_factory=list
+    )
 
     missing_information: list[NonEmptyString]
 
@@ -133,3 +202,28 @@ class ExecutionMetrics(BaseModel):
     # Report availability and storage status.
     report_generated: bool
     report_saved: bool
+
+GroundingStatus = Literal[
+    "supported",
+    "partially_supported",
+    "unsupported",
+    "contradicted",
+]
+
+
+class FindingGroundingAssessment(BaseModel):
+    """Store the grounding assessment of an individual finding."""
+
+    finding_index: int = Field(ge=0)
+
+    status: GroundingStatus
+
+    reasoning: NonEmptyString
+
+
+class GroundednessAssessment(BaseModel):
+    """Store grounding assessments for a research report."""
+
+    assessments: list[FindingGroundingAssessment] = Field(
+        min_length=1,
+    )

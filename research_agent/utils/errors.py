@@ -4,6 +4,7 @@ import tavily.errors as tavily_errors
 import requests
 
 from pydantic import ValidationError
+from langchain_core.exceptions import OutputParserException
 
 class ErrorCategory(str, Enum):
     """Supported categories of research agent errors."""
@@ -17,6 +18,7 @@ class ErrorCategory(str, Enum):
     INVALID_REQUEST = "invalid_request"
     USAGE_LIMIT = "usage_limit"
     VALIDATION = "validation"
+    OUTPUT_PARSING = "output_parsing"
     UNKNOWN = "unknown"
 
 def classify_error(error: Exception) -> ErrorCategory:
@@ -45,6 +47,10 @@ def classify_error(error: Exception) -> ErrorCategory:
     ):
         return ErrorCategory.CONNECTION
 
+    # Handle malformed structured LLM responses.
+    if isinstance(error, OutputParserException):
+        return ErrorCategory.OUTPUT_PARSING
+    
     # Handle structured data validation failures.
     if isinstance(
         error,
@@ -106,4 +112,5 @@ def is_retryable_category(category: ErrorCategory) -> bool:
         ErrorCategory.TIMEOUT,
         ErrorCategory.CONNECTION,
         ErrorCategory.SERVER_ERROR,
+        ErrorCategory.OUTPUT_PARSING,
     }
