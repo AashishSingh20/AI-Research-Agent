@@ -984,3 +984,277 @@ def test_reporter_preserves_shortened_evidence(
     assert preserved.source_id == original.source_id
     assert len(preserved.content) <= 10
     assert preserved.content != original.content
+
+
+@pytest.fixture
+def evaluation_citation_state(sample_state):
+    """Create evidence and assessments for citation testing."""
+
+    sample_state["evidence"].append(
+        Evidence(
+            source_id="source-2",
+            title="RAG Limitations",
+            url="https://example.com/limitations",
+            content="RAG depends on retrieval quality.",
+            search_query="RAG limitations",
+            relevance_score=0.9,
+        )
+    )
+
+    task = ResearchTask(
+        query="RAG architecture and limitations",
+        objective="Understand RAG architecture and limitations",
+        is_critical=True,
+    )
+
+    sample_state["research_tasks"] = [task]
+
+    sample_state["evaluation"].objective_assessments = [
+        ObjectiveAssessment(
+            task_id=task.task_id,
+            status="adequate",
+            supporting_source_ids=["source-1", "source-2"],
+            reasoning="Sources source-1 and [source-2] support this objective.",
+        )
+    ]
+
+    sample_state["evaluation"].reasoning = (
+        "Sources source-1 and source-2 provide sufficient evidence."
+    )
+
+    return sample_state
+
+
+def test_report_reuses_finding_citation(
+    sample_report,
+    evaluation_citation_state,
+):
+    """Verify consistent numbering across findings and assessments."""
+
+    result = format_report(
+        sample_report,
+        evaluation_citation_state,
+    )
+
+    assert "RAG retrieves information before generation. [1]" in result
+
+    assert (
+        "**Reasoning:** Sources [1] and [2] support this objective."
+        in result
+    )
+
+    assert "**Supporting sources:** [1] [2]" in result
+
+    assert result.count("https://example.com/rag") == 1
+
+
+def test_report_includes_evaluator_only_source(
+    sample_report,
+    evaluation_citation_state,
+):
+    """Verify that evaluator-only sources appear in references."""
+
+    result = format_report(
+        sample_report,
+        evaluation_citation_state,
+    )
+
+    references = result.split("## References", 1)[1]
+
+    assert "[2]" in references
+    assert "RAG Limitations" in references
+    assert "https://example.com/limitations" in references
+
+
+def test_report_formats_overall_evaluation_reasoning(
+    sample_report,
+    evaluation_citation_state,
+):
+    """Verify citation formatting in overall evaluation reasoning."""
+
+    result = format_report(
+        sample_report,
+        evaluation_citation_state,
+    )
+
+    assert (
+        "Sources [1] and [2] provide sufficient evidence."
+        in result
+    )
+
+
+def test_report_preserves_unknown_evaluation_source(
+    sample_report,
+    evaluation_citation_state,
+):
+    """Verify that unknown source IDs are not assigned citations."""
+
+    assessment = (
+        evaluation_citation_state["evaluation"]
+        .objective_assessments[0]
+    )
+
+    assessment.supporting_source_ids.append("unknown-source")
+
+    assessment.reasoning = (
+        "Sources source-1 and unknown-source were mentioned."
+    )
+
+    result = format_report(
+        sample_report,
+        evaluation_citation_state,
+    )
+
+    assert (
+        "Sources [1] and unknown-source were mentioned."
+        in result
+    )
+
+    assert "[3]" not in result
+
+    references = result.split("## References", 1)[1]
+
+    assert "unknown-source" not in references
+
+
+def test_fallback_report_preserves_evidence_numbering(
+    evaluation_citation_state,
+):
+    """Verify that fallback citations match evidence numbering."""
+
+    result = generate_fallback_report(
+        evaluation_citation_state,
+        reason="Simulated report generation failure",
+    )
+
+    assert "### Source 1:" in result
+    assert "### Source 2: RAG Limitations" in result
+
+    assert (
+        "Sources [1] and [2] provide sufficient evidence."
+        in result
+    )
+
+    assert (
+        "**Supporting sources:** [1] [2]"
+        in result
+    )
+
+
+def test_objective_citations_use_only_supporting_sources(
+    sample_report,
+    evaluation_citation_state,
+):
+    """Prevent citations outside an objective's supporting sources."""
+
+    assessment = (
+        evaluation_citation_state["evaluation"]
+        .objective_assessments[0]
+    )
+
+    assessment.supporting_source_ids = ["source-1"]
+
+    assessment.reasoning = (
+        "Source source-1 supports this objective, "
+        "while source-2 was also mentioned."
+    )
+
+    result = format_report(
+        sample_report,
+        evaluation_citation_state,
+    )
+
+    assert (
+        "Source [1] supports this objective, "
+        "while source-2 was also mentioned."
+        in result
+    )
+
+    assert "**Supporting sources:** [1]" in result
+    assert "**Supporting sources:** [1] [2]" not in result
+
+
+def test_report_formats_evaluation_gap_citations(
+    sample_report,
+    evaluation_citation_state,
+):
+    """Verify citation formatting across evaluation gap categories."""
+
+    evaluation = evaluation_citation_state["evaluation"]
+
+    evaluation.missing_information = [
+        "Source source-1 lacks implementation details."
+    ]
+
+    evaluation.critical_missing_information = [
+        "Source source-2 lacks performance measurements."
+    ]
+
+    evaluation.conflicting_information = [
+        "Sources source-1 and source-2 disagree.",
+        "Source unknown-source could not be verified.",
+    ]
+
+    result = format_report(
+        sample_report,
+        evaluation_citation_state,
+    )
+
+    assert "Source [1] lacks implementation details." in result
+
+    assert "Source [2] lacks performance measurements." in result
+
+    assert "Sources [1] and [2] disagree." in result
+
+    assert "Source unknown-source could not be verified." in result
+
+
+def test_evaluator_reference_outside_reporter_context(
+    sample_report,
+    evaluation_citation_state,
+):
+    """Allow evaluator references outside the reporter context."""
+
+    context = optimize_evidence_context(
+        evidence=evaluation_citation_state["evidence"][:1],
+        research_tasks=evaluation_citation_state["research_tasks"],
+        max_context_chars=12000,
+    )
+
+    assert context.included_count == 1
+
+    result = format_report(
+        sample_report,
+        evaluation_citation_state,
+        context,
+    )
+
+    assert "**Supporting sources:** [1] [2]" in result
+
+    references = result.split("## References", 1)[1]
+
+    assert "https://example.com/limitations" in references
+
+
+def test_evaluator_reference_does_not_bypass_finding_validation(
+    sample_report,
+    evaluation_citation_state,
+):
+    """Reject finding citations outside the reporter context."""
+
+    context = optimize_evidence_context(
+        evidence=evaluation_citation_state["evidence"][:1],
+        research_tasks=evaluation_citation_state["research_tasks"],
+        max_context_chars=12000,
+    )
+
+    assert context.included_count == 1
+
+    sample_report.findings[0].source_ids = ["source-2"]
+
+    with pytest.raises(ValueError, match="Unknown source ID"):
+        format_report(
+            sample_report,
+            evaluation_citation_state,
+            context,
+        )

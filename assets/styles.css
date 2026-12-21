@@ -1,0 +1,604 @@
+
+/* =========================================
+   1. Global design variables
+   ========================================= */
+
+:root {
+    --accent: #6366F1;
+    --accent-hover: #4F46E5;
+    --surface: #131D30;
+    --border: #273449;
+    --text-primary: #F1F5F9;
+    --text-secondary: #94A3B8;
+    --radius: 12px;
+}
+
+
+/* =========================================
+   2. Main workspace
+   ========================================= */
+
+[data-testid="stMainBlockContainer"] {
+    max-width: 1280px;
+    padding-top: 4rem;
+    padding-bottom: 3rem;
+}
+
+
+/* =========================================
+   3. Application branding
+   ========================================= */
+
+.brand-title {
+    font-size: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.04em;
+    color: var(--text-primary);
+    margin-bottom: 0.25rem;
+}
+
+.brand-subtitle {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+
+
+/* =========================================
+   4. Research hero section
+   ========================================= */
+
+
+.hero-section {
+    text-align: center;
+    padding: 0.5rem 1rem 0.25rem;
+}
+
+
+.hero-title {
+    font-size: clamp(2rem, 4vw, 3.25rem);
+    font-weight: 750;
+    letter-spacing: -0.05em;
+    line-height: 1.2;
+    color: var(--text-primary);
+    margin-bottom: 1rem;
+}
+
+.hero-accent {
+    color: #A5B4FC;
+}
+
+.hero-description {
+    max-width: 650px;
+    margin: 0 auto;
+    font-size: 1.05rem;
+    line-height: 1.7;
+    color: var(--text-secondary);
+}
+
+
+
+/* =========================================
+   5. Professional sidebar
+   ========================================= */
+
+[data-testid="stSidebar"] {
+    background: #111B2B;
+    border-right: 1px solid #273449;
+}
+
+[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
+    gap: 0.5rem;
+}
+
+[data-testid="stSidebar"] hr {
+    margin: 0.75rem 0;
+}
+
+
+/* Sidebar branding */
+
+.sidebar-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0 16px;
+}
+
+.sidebar-logo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+    background: #29264F;
+    color: #A5B4FC;
+    border: 1px solid #454078;
+    border-radius: 10px;
+    font-size: 24px;
+}
+
+.sidebar-brand-name {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: #F1F5F9;
+}
+
+.sidebar-brand-description {
+    font-size: 0.68rem;
+    color: #94A3B8;
+    margin-top: 3px;
+}
+
+
+/* Active workspace indicator */
+
+.sidebar-active {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px;
+    background: linear-gradient(
+        110deg, #252B56, #30336B
+    );
+    border: 1px solid #3D437D;
+    border-radius: 8px;
+    color: #E0E7FF;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+
+/* Section headings */
+
+.section-label {
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #94A3B8;
+    margin: 12px 0 8px;
+}
+
+
+/* Information rows */
+
+.sidebar-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 0;
+    font-size: 0.8rem;
+}
+
+.sidebar-row-icon {
+    width: 20px;
+    flex-shrink: 0;
+    color: #A5B4FC;
+    text-align: center;
+}
+
+.sidebar-row-label {
+    color: #CBD5E1;
+}
+
+.sidebar-row-value {
+    margin-left: auto;
+    color: #F1F5F9;
+    font-weight: 500;
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+
+/* Execution limits card */
+
+.sidebar-card {
+    background: linear-gradient(
+        145deg, #162238, #111B2D
+    );
+    border: 1px solid #273449;
+    border-radius: 12px;
+    padding: 12px;
+    margin-top: 8px;
+}
+
+.sidebar-card .section-label {
+    margin-top: 0;
+}
+
+
+/* Sidebar separators */
+
+.sidebar-divider {
+    height: 1px;
+    background: #273449;
+    margin: 14px 0;
+}
+
+
+/* =========================================
+   6. Research input
+   ========================================= */
+
+.stTextArea textarea {
+    border-radius: var(--radius);
+    font-size: 1rem;
+    line-height: 1.6;
+    padding: 1rem;
+}
+
+
+/* =========================================
+   7. Buttons
+   ========================================= */
+
+.stButton button,
+.stFormSubmitButton button,
+.stDownloadButton button {
+    border-radius: 10px;
+    font-weight: 600;
+    min-height: 44px;
+    transition: background-color 0.2s ease,
+                border-color 0.2s ease;
+}
+
+.stButton button:hover,
+.stFormSubmitButton button:hover,
+.stDownloadButton button:hover {
+    border-color: var(--accent);
+}
+
+
+/* =========================================
+   8. Metrics dashboard
+   ========================================= */
+
+[data-testid="stMetric"] {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1rem;
+}
+
+[data-testid="stMetricValue"] {
+    font-weight: 700;
+    letter-spacing: -0.03em;
+}
+
+
+/* =========================================
+   9. Report and evidence sections
+   ========================================= */
+
+[data-testid="stExpander"] {
+    border-radius: var(--radius);
+    border-color: var(--border);
+}
+
+[data-testid="stMarkdownContainer"] p {
+    line-height: 1.7;
+}
+
+[data-testid="stMarkdownContainer"] a {
+    color: #A5B4FC;
+}
+
+
+/* =========================================
+   10. Footer
+   ========================================= */
+
+.app-footer {
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    padding: 2rem 0 0.5rem;
+}
+
+
+/* =========================================
+   11. Responsive layout
+   ========================================= */
+
+@media (max-width: 768px) {
+    [data-testid="stMainBlockContainer"] {
+        padding-top: 4rem;
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
+    .hero-section {
+        padding: 2rem 0.5rem 1.5rem;
+    }
+
+    .hero-description {
+        font-size: 0.95rem;
+    }
+}
+
+
+/* =========================================
+   12. Example research cards
+   ========================================= */
+
+/* Common example button styling */
+
+[class*="st-key-example_"] button {
+    justify-content: flex-start;
+    text-align: left;
+    font-weight: 600;
+    border-radius: 8px;
+    padding: 0.65rem 0.85rem;
+    transition: all 0.2s ease;
+}
+
+
+/* Edge AI — Purple */
+
+.st-key-example_Edge_AI button {
+    color: #C4B5FD;
+    background: #25223F;
+    border-color: #40375F;
+}
+
+
+/* Sustainability — Green */
+
+.st-key-example_Sustainability button {
+    color: #86EFAC;
+    background: #142E29;
+    border-color: #245044;
+}
+
+
+/* AI Safety — Gold */
+
+.st-key-example_AI_Safety button {
+    color: #FCD34D;
+    background: #30291C;
+    border-color: #504329;
+}
+
+
+/* Healthcare — Cyan */
+
+.st-key-example_Healthcare button {
+    color: #67E8F9;
+    background: #142C3B;
+    border-color: #25485C;
+}
+
+
+/* Hover interaction */
+
+[class*="st-key-example_"] button:hover {
+    filter: brightness(1.2);
+    transform: translateY(-2px);
+    border-color: currentColor;
+}
+
+
+/* =========================================
+   13. Research input panel
+   ========================================= */
+
+.st-key-research_input_panel {
+    background: linear-gradient(
+        135deg,
+        #172238 0%,
+        #111B2D 100%
+    );
+    border: 1px solid #334155;
+    border-radius: 16px;
+    padding: 1.25rem;
+}
+
+
+/* Research panel heading */
+
+.st-key-research_input_panel h4 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+
+/* Research text area */
+
+.st-key-research_input_panel textarea {
+    background-color: #192438;
+    border-radius: 10px;
+    font-size: 0.95rem;
+}
+
+
+/* Start Research button */
+
+.st-key-research_input_panel .stFormSubmitButton {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.st-key-research_input_panel .stFormSubmitButton button {
+    width: auto;
+    min-width: 180px;
+    padding: 0.65rem 1.25rem;
+    background: linear-gradient(
+        110deg,
+        #6366F1,
+        #4F46E5
+    );
+    border: 1px solid #7779F5;
+    border-radius: 10px;
+    font-weight: 600;
+    transition: all 0.2s ease;
+}
+
+
+/* Button hover effect */
+
+.st-key-research_input_panel .stFormSubmitButton button:hover {
+    background: linear-gradient(
+        110deg,
+        #7779F5,
+        #6366F1
+    );
+    box-shadow: 0 4px 16px rgba(99, 102, 241, 0.25);
+}
+
+
+
+/* =========================================
+   14. Professional sidebar navigation
+   ========================================= */
+
+/* Navigation layout */
+
+[data-testid="stSidebar"] [role="radiogroup"] {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+
+/* Navigation items */
+
+[data-testid="stSidebar"] [data-testid="stRadioOption"] {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 42px;
+    padding: 10px 14px;
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+
+/* Hide the visual radio indicator */
+
+[data-testid="stSidebar"] [data-testid="stRadioOption"] > div > div:first-child {
+    display: none;
+}
+
+
+/* Navigation text */
+
+[data-testid="stSidebar"] [data-testid="stRadioOption"] p {
+    color: #CBD5E1;
+    font-size: 0.875rem;
+    font-weight: 500;
+    margin: 0;
+    line-height: 1.5;
+}
+
+
+/* Hover state */
+
+[data-testid="stSidebar"] [data-testid="stRadioOption"]:hover {
+    background: #1C2940;
+    border-color: #273449;
+}
+
+
+/* Selected navigation item */
+
+[data-testid="stSidebar"] [data-testid="stRadioOption"][data-selected="true"] {
+    background: linear-gradient(
+        110deg,
+        #252B46,
+        #292D49
+    );
+    border-color: #3D4265;
+}
+
+
+/* Selected navigation text */
+
+[data-testid="stSidebar"] [data-testid="stRadioOption"][data-selected="true"] p {
+    color: #C7D2FE;
+    font-weight: 600;
+}
+
+
+/* Selected item accent indicator */
+
+[data-testid="stSidebar"] [data-testid="stRadioOption"][data-selected="true"]::after {
+    content: "";
+    position: absolute;
+    right: 6px;
+    top: 25%;
+    width: 3px;
+    height: 50%;
+    background: #818CF8;
+    border-radius: 4px;
+}
+
+
+/* Keyboard accessibility */
+
+[data-testid="stSidebar"] [data-testid="stRadioOption"]:focus-within {
+    outline: 2px solid #818CF8;
+    outline-offset: 2px;
+}
+
+
+/* Disabled navigation */
+
+[data-testid="stSidebar"] [data-testid="stRadioOption"][data-disabled] {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+
+/* Full-width navigation layout */
+
+[data-testid="stSidebar"] [data-testid="stRadio"] {
+    width: 100%;
+}
+
+[data-testid="stSidebar"] [role="radiogroup"] {
+    width: 100%;
+    align-items: stretch;
+    gap: 3px;
+}
+
+
+/* Compact navigation rows */
+
+[data-testid="stSidebar"] [data-testid="stRadioOption"] {
+    width: 100%;
+    max-width: none;
+    align-self: stretch;
+    box-sizing: border-box;
+    min-height: 38px;
+    padding: 7px 12px;
+}
+
+
+/* Full-width navigation content */
+
+[data-testid="stSidebar"] [data-testid="stRadioOption"] > div {
+    width: 100%;
+}
+
+
+/* Expand the navigation widget's parent container */
+
+[data-testid="stSidebar"]
+[data-testid="stElementContainer"]:has([data-testid="stRadio"]) {
+    width: 100% !important;
+    max-width: 100% !important;
+    align-self: stretch;
+}
+
+/* Move sidebar content upwards */
+[data-testid="stSidebarUserContent"] {
+    padding-top: 0 !important;
+    margin-top: -32px !important;
+}

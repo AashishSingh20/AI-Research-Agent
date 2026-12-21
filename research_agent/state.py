@@ -8,7 +8,6 @@ from research_agent.models import (
     ResearchReport,
 )
 
-
 class ResearchState(TypedDict):
     """Shared state of the research agent workflow."""
 

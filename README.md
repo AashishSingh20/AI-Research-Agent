@@ -1,27 +1,67 @@
-
 # Deep Research Agent
 
-An agentic AI research system that autonomously plans research tasks, searches the web, collects evidence, evaluates research completeness, performs iterative research, and generates structured reports with validated source references using LangGraph.
+An agentic AI research system with an interactive Streamlit interface that autonomously plans research tasks, searches the web, collects evidence, evaluates research completeness, performs iterative research, and generates structured reports with validated source references using LangGraph.
 
 ## Project Objective
 
-Build a reliable AI research agent capable of conducting multi-step research and generating evidence-grounded reports with traceable citations, controlled resource consumption, systematic quality evaluation, and graceful failure recovery.
+Build a reliable AI research agent capable of conducting multi-step research and generating evidence-grounded reports with traceable citations, controlled resource consumption, systematic quality evaluation, graceful failure recovery, and an interactive user interface for research execution, evidence inspection, report management, and resource monitoring.
 
 ## Current Project Status
 
 | Metric | Result |
 |---|---:|
-| Automated tests | 705 passing |
-| Statement coverage | 97% |
+| Automated tests | 789 passing |
+| Statement coverage (backend and frontend) | 92.39% |
+| Streamlit application coverage | 80% |
 | Benchmark dataset | 6 cases |
-| Latest live benchmark coverage | 100% |
-| Latest live benchmark groundedness | 100% |
-| Latest agent execution duration | 18.91 seconds |
-| Latest benchmark unresolved agent errors | 0 |
+| Latest BM-01 estimated objective coverage | 100% |
+| Latest BM-01 groundedness score | 100% |
+| Latest BM-01 execution duration | 18.91 seconds |
+| Latest BM-01 unresolved agent errors | 0 |
+| Interactive Streamlit frontend | Implemented |
+| Persistent browser report history | Implemented |
+| Markdown report download | Implemented |
 
 Benchmark results represent individual experimental runs. Estimated research coverage and LLM-based groundedness scores are not guarantees of factual accuracy.
 
+Statement coverage measures Python code execution during automated testing and does not include JavaScript coverage or guarantee complete behavioural correctness.
+
+Browser persistence has been manually validated for report saving, restoration, switching, and deletion.
+
+
 ## Implemented Features
+
+
+### Interactive Streamlit Interface
+
+- Interactive research question submission.
+- Functional sidebar navigation with Research, Reports, Examples, Settings, and About pages.
+- Predefined research examples for quick experimentation.
+- Research execution status and duplicate submission prevention.
+- Separate research completeness and report generation indicators.
+- Structured and fallback report visualization.
+- Expandable collected evidence with original source links.
+- Evidence relevance, credibility, domain, and source type display.
+- Evidence classification based on report context inclusion and finding citations.
+- Dynamic execution metrics and resource budget visualization.
+- API configuration status without exposing secret credentials.
+- Read-only application configuration display.
+- Markdown report download.
+
+### Browser Persistence and Report Management
+
+- Research question persistence using browser localStorage.
+- Page navigation persistence using URL query parameters.
+- Browser-based report storage using IndexedDB.
+- Versioned research result serialization with Pydantic validation.
+- Restoration of saved reports, collected evidence, and execution metrics.
+- Multiple-report history with creation timestamps.
+- Switching between previously generated reports without additional API calls.
+- Report deletion with explicit user confirmation.
+- Persistent deletion across browser refreshes.
+- Browser storage error handling and request timeout monitoring.
+- Preservation of original execution metrics across application reruns.
+
 
 ### Research Planning and Execution
 
@@ -98,6 +138,61 @@ Benchmark results represent individual experimental runs. Estimated research cov
 - Automated unit and integration testing.
 
 ## Current Architecture
+
+
+### Application Architecture
+
+The application separates the Streamlit presentation layer, the agentic research backend, external API integrations, and browser-based persistence.
+
+```mermaid
+flowchart TD
+    U[User] --> UI[Streamlit Interface]
+
+    UI --> NAV[Navigation and Research Input]
+    UI --> EXEC[Research Execution Wrapper]
+
+    EXEC --> AGENT[LangGraph Research Workflow]
+
+    AGENT --> LLM[Groq LLM API]
+    AGENT --> SEARCH[Tavily Search API]
+
+    AGENT --> RESULT[Research Result]
+    RESULT --> METRICS[Execution Metrics]
+    RESULT --> FILE[Markdown Report Storage]
+
+    RESULT --> UI
+    METRICS --> UI
+
+    UI --> SERIAL[Versioned Result Serialization]
+    SERIAL --> COMPONENT[Streamlit JavaScript Components]
+
+    COMPONENT <-->|Research Question| LOCAL[Browser localStorage]
+    COMPONENT <-->|Research Reports| DB[Browser IndexedDB]
+
+    DB --> RESTORE[Validated Result Restoration]
+    RESTORE --> UI
+
+    UI --> DOWNLOAD[Markdown Report Download]
+```
+
+### Architectural Responsibilities
+
+| Layer | Responsibility |
+|---|---|
+| Streamlit frontend | User interaction, navigation, report visualization, and execution monitoring |
+| Execution wrapper | Research execution and graceful failure recovery |
+| LangGraph workflow | Research planning, evidence collection, evaluation, iteration, and reporting |
+| External integrations | LLM inference and web search |
+| Serialization layer | Versioned research result conversion and validation |
+| Browser persistence | Research question and report history storage |
+| File storage | Local Markdown report storage |
+
+The Streamlit interface invokes the existing Python research backend directly without introducing a separate REST API server.
+
+Browser storage preserves completed research results rather than providing resumable graph execution checkpoints.
+
+### Internal Research Workflow
+
 
 ```mermaid
 flowchart TD
@@ -190,20 +285,34 @@ These signals assist evidence evaluation but do not independently establish sour
 
 Source quality utilities also support source diversity assessment.
 
+
 ## Citation Management
 
 The LLM generates research findings using source IDs from the evidence supplied during report generation.
 
 The citation management system:
 
-- Validates cited source IDs.
-- Rejects unknown source IDs.
-- Restricts citations to evidence supplied to the reporter.
+- Validates source IDs cited by structured research findings.
+- Rejects unknown source IDs in structured findings.
+- Restricts finding citations to evidence supplied to the reporter.
 - Assigns citation numbers in order of first appearance.
 - Reuses citation numbers for repeated sources.
+- Extends the citation map to include validated evaluator supporting sources.
+- Maintains consistent citation numbering across research findings and evaluation sections.
+- Converts recognized source IDs in evaluation text into numbered citations.
+- Displays supporting citations for individual research objectives.
+- Includes evaluator-only supporting sources in the reference list.
+- Maintains numbered source references in fallback reports.
 - Generates references using original source titles and URLs.
 
 Citation validation ensures source traceability but does not independently verify factual support for every claim.
+
+Evaluator supporting sources may include collected evidence that was not supplied to the reporter. Such sources are permitted in evaluation sections but cannot be cited by structured research findings unless they were included in the reporter's evidence context.
+
+Unknown source IDs appearing in free-text evaluation reasoning are preserved rather than assigned fabricated references.
+
+Previously generated reports are not automatically reformatted when citation formatting logic changes.
+
 
 ## Groundedness Assessment
 
@@ -361,24 +470,32 @@ The CLI displays:
 
 Application configuration settings are configurable through environment variables. Reporter reasoning effort is configured in the reporter implementation.
 
-## Technology Stack
 
 | Technology | Purpose |
 |---|---|
-| Python 3.11 | Programming language |
+| Python 3.11 | Core programming language |
 | uv | Package and environment management |
 | LangChain | LLM integration |
-| LangGraph | Agent workflow orchestration |
+| LangGraph | Stateful agent workflow orchestration |
 | Groq | LLM provider |
 | GPT-OSS-20B | Language model |
-| Tavily | Web search |
-| Pydantic | Data validation |
+| Tavily | Web search and evidence collection |
+| Streamlit | Interactive web application frontend |
+| Streamlit Components v2 | Python and JavaScript communication |
+| JavaScript | Browser storage integration |
+| CSS | Application styling and layout customization |
+| IndexedDB | Persistent browser research report storage |
+| localStorage | Research question persistence |
+| Pydantic | Data validation and result serialization |
 | Pydantic Settings | Application configuration |
 | Python Logging | Application observability |
-| Pytest | Automated testing |
-| pytest-cov | Test coverage measurement |
-| Markdown | Research report format |
-| JSON | Benchmark dataset and results |
+| Pytest | Automated unit and integration testing |
+| Streamlit AppTest | Automated frontend testing |
+| pytest-cov | Python test coverage measurement |
+| Markdown | Research report generation and export |
+| JSON | Benchmark datasets, results, and serialized research records |
+| Git and GitHub | Version control and repository management |
+
 
 ## Installation
 
@@ -405,7 +522,49 @@ The current research workflow uses Groq and Tavily.
 
 Never commit actual API keys to version control.
 
+
 ## Running the Research Agent
+
+The application supports two execution interfaces: an interactive Streamlit web application and a command-line interface.
+
+### Option 1 — Streamlit Web Application
+
+Launch the application from the project root:
+
+```powershell
+uv run streamlit run app.py
+```
+
+Open the local application in your browser:
+
+```text
+http://localhost:8501
+```
+
+The actual port may differ if the default port is already occupied.
+
+The application provides five navigation pages:
+
+| Page | Purpose |
+|---|---|
+| Research | Submit research questions and inspect generated results |
+| Reports | View, restore, download, and delete saved research reports |
+| Examples | Explore predefined research questions |
+| Settings | Inspect application configuration and execution limits |
+| About | View project architecture, capabilities, and technology stack |
+
+To conduct research:
+
+1. Navigate to the Research page.
+2. Enter a research question or select a predefined example.
+3. Click Start Research.
+4. Wait for the research workflow to finish.
+5. Inspect the report, collected evidence, and execution metrics.
+6. Download the Markdown report if required.
+
+Completed research results containing generated reports are automatically submitted for browser storage.
+
+### Option 2 — Command-Line Interface
 
 ```powershell
 uv run python main.py
@@ -415,7 +574,9 @@ Enter a research question when prompted.
 
 The agent autonomously conducts research and displays the generated report along with an execution summary.
 
-Generated reports are stored in:
+### Report Storage
+
+The backend attempts to save generated Markdown reports in:
 
 ```text
 reports/
@@ -426,6 +587,27 @@ Example filename:
 ```text
 research_20261221_005909_eec8bcaa.md
 ```
+
+The Streamlit frontend additionally stores serialized research results in browser IndexedDB.
+
+Browser-stored results include:
+
+- Research question.
+- Research tasks.
+- Collected evidence.
+- Evaluation results.
+- Generated report.
+- Structured report data, when available.
+- Execution metrics.
+- Termination reason and recorded errors.
+
+Saved browser reports can be restored without repeating research or making additional external API calls.
+
+Research question drafts are stored separately using localStorage.
+
+Browser storage is specific to the browser profile and application origin. Clearing browser site data can remove saved research history.
+
+Deleting a report from browser history does not delete its backend Markdown file or previously downloaded copies.
 
 Generated reports, environment secrets, and test coverage artifacts are excluded from Git version control.
 
@@ -494,18 +676,27 @@ Other expected research quality requirements require additional inspection.
 
 The controlled benchmark mode simulates evidence collection and does not exercise the complete live search workflow.
 
+
 ## Testing
 
-Run the automated test suite:
+The project uses Pytest for automated testing, pytest-cov for Python statement coverage measurement, and Streamlit AppTest for frontend testing.
+
+### Run All Tests
 
 ```powershell
 uv run python -m pytest -q
 ```
 
-Run tests with statement coverage measurement:
+### Run Frontend Tests
 
 ```powershell
-uv run python -m pytest --cov=research_agent --cov=benchmarks --cov=main --cov-report=term-missing -q
+uv run python -m pytest tests/test_app.py -q
+```
+
+### Run Tests with Backend and Frontend Coverage
+
+```powershell
+uv run python -m pytest --cov=research_agent --cov=frontend --cov=app --cov-report=term-missing -q
 ```
 
 ### Test Coverage
@@ -514,13 +705,15 @@ Observed results on December 21, 2026:
 
 | Metric | Result |
 |---|---:|
-| Total test cases | 705 |
-| Passed | 705 |
+| Automated test cases | 789 |
+| Passed | 789 |
 | Failed | 0 |
-| Statement coverage | 97% |
-| Total executable statements | 1,446 |
-| Covered statements | 1,404 |
-| Uncovered statements | 42 |
+| Statement coverage | 92.39% |
+| Total executable statements | 1,971 |
+| Covered statements | 1,821 |
+| Uncovered statements | 150 |
+
+The coverage measurement includes the research backend, Python frontend modules, and Streamlit application. The CLI and benchmark runner are not included in this particular coverage measurement.
 
 ### Component Coverage
 
@@ -540,23 +733,71 @@ Observed results on December 21, 2026:
 | Source quality utilities | 100% |
 | Logging utilities | 100% |
 | Execution metrics | 100% |
-| Reporter | 98% |
+| Research result serialization | 100% |
+| Citation management | 98% |
 | Context optimization | 98% |
-| Citation management | 97% |
-| Retry mechanism | 97% |
+| Reporter | 97% |
 | Evaluator | 97% |
-| CLI | 97% |
+| Retry mechanism | 97% |
 | Search integration | 96% |
 | Planner | 95% |
 | Researcher | 94% |
-| Benchmark runner | 83% |
+| Research question storage component | 85% |
+| Streamlit application | 80% |
 | LLM client | 71% |
+| Browser report storage component | 50% |
 
-The automated test suite covers configuration, models, state management, planning, evidence collection, evaluation, follow-up research, graph integration, citation management, reporting, context optimization, retries, budget enforcement, failure recovery, logging, execution metrics, source quality, groundedness, benchmark execution, and CLI behaviour.
+### Automated Testing Scope
 
-Statement coverage measures executed code, not complete behavioural correctness.
+The automated test suite covers:
 
-External API behaviour and research quality require additional validation.
+- Application configuration and data validation.
+- Research state management and graph orchestration.
+- Research planning, evidence collection, and evaluation.
+- Iterative research and termination conditions.
+- Citation validation and consistent citation numbering.
+- Structured and fallback report generation.
+- Context optimization and source quality assessment.
+- Retry handling, resource budgets, and execution recovery.
+- Execution metrics and groundedness assessment.
+- Benchmark execution and CLI behaviour.
+- Streamlit application initialization.
+- Research question validation and example selection.
+- Backend execution integration.
+- Research and report status visualization.
+- Evidence and execution metrics display.
+- Sidebar navigation and configuration display.
+- API credential protection.
+- Research result serialization and restoration.
+- Preservation of execution metrics across application reruns.
+- Simulated browser report storage operations.
+
+Frontend tests use simulated API configuration and browser report storage to reduce dependence on external services and browser execution.
+
+### Manual Browser Testing
+
+The following behaviours have been manually verified:
+
+- Navigation persistence after browser refresh.
+- Research question persistence.
+- Research report and evidence restoration.
+- Execution metrics restoration.
+- Multiple-report history.
+- Switching between saved reports.
+- Report deletion cancellation.
+- Confirmed report deletion.
+- Persistent deletion after browser refresh.
+- Markdown report download.
+
+### Testing Limitations
+
+Statement coverage measures executed Python code rather than complete behavioural correctness.
+
+Streamlit AppTest does not execute the browser JavaScript storage components. Browser persistence therefore requires separate browser-level validation.
+
+The current coverage measurement does not include JavaScript statement coverage.
+
+The automated test suite does not establish factual accuracy, provider availability, or production reliability.
 
 ## Live Research Validation
 
@@ -742,6 +983,65 @@ The full six-case benchmark dataset has not yet been successfully validated thro
 
 Independent factual verification and human-calibrated groundedness evaluation remain future work.
 
+
+### Day 8 — Streamlit Frontend and Browser Persistence
+
+The existing research backend was integrated into an interactive Streamlit application without introducing a separate REST API server.
+
+#### Live Research Experiments
+
+Live experiments were conducted through the Streamlit interface using Groq and Tavily.
+
+| Metric | Edge AI Research | RAG Comparison Research |
+|---|---:|---:|
+| Research tasks | 4 | 5 |
+| Completed tasks | 4 | 5 |
+| Evidence collected | 20 | 25 |
+| Research iterations | 1 | 1 |
+| Search calls | 4 | 5 |
+| LLM calls | 5 | 5 |
+| Estimated objective coverage | 100% | N/A |
+| Unresolved errors | 0 | 2 |
+| Research status | Complete | Incomplete |
+| Report type | Structured | Fallback |
+| Report storage | Successful | Successful |
+
+The Edge AI experiment successfully recovered from HTTP 429 rate-limit errors during report generation and produced a structured research report.
+
+The RAG comparison experiment encountered an HTTP 400 error during evidence evaluation, followed by rate-limit and structured output parsing failures during report generation.
+
+The application preserved the collected evidence and generated a fallback report rather than losing the available research results.
+
+The exact cause of the HTTP 400 response requires further provider error diagnostics.
+
+#### Browser Persistence Validation
+
+The following behaviours were successfully verified through manual browser testing:
+
+- Research question restoration after browser refresh.
+- Research report, evidence, and execution metrics restoration.
+- Multiple research reports stored in browser IndexedDB.
+- Switching between previously generated reports.
+- Preservation of existing reports when new research is performed.
+- Report deletion cancellation.
+- Confirmed deletion and persistence after browser refresh.
+- Markdown report download.
+- Restoration and management of saved reports without additional research API calls.
+
+#### Citation Formatting Improvements
+
+Automated tests verified consistent citation numbering across structured findings, evaluation reasoning, objective assessments, and fallback reports.
+
+The updated implementation preserves strict finding citation validation while allowing validated evaluator supporting sources to appear in the reference list.
+
+Successful live verification of the updated structured-report citation formatting remains pending.
+
+#### Experimental Interpretation
+
+The experiments demonstrate frontend integration, successful research execution, fallback reporting, and browser-based research history management.
+
+They do not establish general research accuracy, consistent provider availability, or production-level reliability.
+
 ## Current Limitations
 
 - Research objective assessments remain dependent on LLM judgement.
@@ -770,6 +1070,28 @@ Independent factual verification and human-calibrated groundedness evaluation re
 - Independent validation of benchmark reference facts remains pending.
 - Experimental results are not yet statistically representative.
 
+
+### Frontend and Browser Persistence Limitations
+
+- Browser report history is specific to the browser profile and application origin.
+- Clearing browser site data can remove saved research reports and question drafts.
+- Browser-stored research results are not encrypted by the application.
+- Cross-device synchronization and user account management are not implemented.
+- Browser storage preserves research results rather than resumable execution checkpoints.
+- Research question persistence depends on Streamlit widget synchronization rather than individual keystrokes.
+- Browser storage availability and capacity depend on browser configuration and storage quotas.
+- Report history does not currently implement pagination or automatic storage limits.
+- Cross-tab report history synchronization is not implemented.
+- Deleting browser-stored reports does not remove backend Markdown files or downloaded copies.
+- Automated frontend tests simulate browser report storage rather than executing IndexedDB operations.
+- Browser storage failure scenarios require additional validation.
+- JavaScript test coverage has not been measured.
+- Detailed provider diagnostics for HTTP 400 responses require further investigation.
+- Updated structured-report citation formatting requires successful live verification.
+- Public deployment, authentication, and multi-user production infrastructure are not implemented.
+
+
+
 ## Development Progress
 
 - [x] Day 1 — Project foundation
@@ -779,7 +1101,7 @@ Independent factual verification and human-calibrated groundedness evaluation re
 - [x] Day 5 — Report generation and citation validation
 - [x] Day 6 — Advanced reliability and execution controls
 - [x] Day 7 — System evaluation and benchmarking framework
-- [ ] Day 8 — Streamlit user interface
+- [x] Day 8 — Streamlit user interface and browser persistence
 - [ ] Day 9 — Documentation and packaging
 - [ ] Day 10 — Final validation
 - [ ] Day 11 — Deployment
@@ -790,10 +1112,14 @@ Under active development.
 
 The core agentic research workflow, structured report generation, research quality evaluation, resource management, retry mechanisms, execution recovery, observability, and benchmark framework have been implemented.
 
-The automated test suite contains 705 passing tests with 97% statement coverage.
+An interactive Streamlit frontend provides research execution, report visualization, evidence inspection, execution metrics, resource monitoring, configuration inspection, and persistent browser-based report management.
 
-Live experiments have verified normal execution, iterative research, rate-limit recovery, search budget enforcement, fallback reporting, structured report generation, and successful LLM-based groundedness assessment.
+The automated test suite contains 789 passing tests with 92.39% statement coverage across the measured backend and frontend Python modules.
 
-The latest BM-01 experiment completed research and structured report generation in 18.91 seconds with 100% estimated objective coverage, a groundedness score of 1.0, and zero unresolved agent errors.
+Live experiments have verified normal execution, iterative research, rate-limit recovery, search budget enforcement, fallback reporting, structured report generation, frontend integration, and browser persistence.
 
-Further development will focus on the user interface, packaging, broader validation, and deployment.
+The latest successful BM-01 benchmark experiment completed research and structured report generation in 18.91 seconds with 100% estimated objective coverage, a groundedness score of 1.0, and zero unresolved agent errors.
+
+These results represent individual experiments rather than general accuracy or reliability guarantees.
+
+Further development will focus on documentation, packaging, broader system validation, and public deployment.

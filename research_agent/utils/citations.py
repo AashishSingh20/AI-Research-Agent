@@ -1,5 +1,5 @@
 from research_agent.models import Evidence, ResearchReport
-
+import re
 
 def build_evidence_map(
     evidence: list[Evidence],
@@ -44,6 +44,70 @@ def build_citation_map(
                 citation_map[source_id] = len(citation_map) + 1
 
     return citation_map
+
+
+def extend_citation_map(
+    citation_map: dict[str, int],
+    source_ids: list[str],
+    evidence_map: dict[str, Evidence],
+) -> dict[str, int]:
+    """Extend citation numbering using known evidence sources."""
+
+    extended_map = citation_map.copy()
+
+    next_number = max(
+        extended_map.values(),
+        default=0,
+    ) + 1
+
+    for source_id in source_ids:
+
+        if source_id not in evidence_map:
+            continue
+
+        if source_id in extended_map:
+            continue
+
+        extended_map[source_id] = next_number
+
+        next_number += 1
+
+    return extended_map
+
+
+
+def format_source_ids(
+    text: str,
+    citation_map: dict[str, int],
+) -> str:
+    """Replace known source IDs with numbered citations."""
+
+    if not text or not citation_map:
+        return text
+
+    source_ids = sorted(
+        citation_map,
+        key=len,
+        reverse=True,
+    )
+
+    alternatives = "|".join(
+        re.escape(source_id)
+        for source_id in source_ids
+    )
+
+    pattern = (
+        rf"\[(?P<bracketed>{alternatives})\]"
+        rf"|(?<![\w-])(?P<bare>{alternatives})(?![\w-])"
+    )
+
+    return re.sub(
+        pattern,
+        lambda match: (
+            f"[{citation_map[match.group('bracketed') or match.group('bare')]}]"
+        ),
+        text,
+    )
 
 def build_references(
     citation_map: dict[str, int],

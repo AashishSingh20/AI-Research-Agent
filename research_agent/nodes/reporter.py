@@ -26,6 +26,8 @@ from research_agent.utils.citations import (
     validate_citations,
     build_citation_map,
     build_references,
+    extend_citation_map,
+    format_source_ids,
 )
 
 # Create a logger for the reporter module.
@@ -190,10 +192,40 @@ def is_research_complete(state: ResearchState) -> bool:
         and state["termination_reason"] == "evidence_sufficient"
     )
 
-def build_evaluation_section(
+
+def get_evaluation_source_ids(
     state: ResearchState,
 ) -> list[str]:
+    """Collect supporting source IDs from validated assessments."""
+
+    evaluation = state["evaluation"]
+
+    if evaluation is None:
+        return []
+
+    initial_task_ids = {
+        task.task_id
+        for task in state["research_tasks"]
+        if task.task_origin == "initial"
+    }
+
+    source_ids = [
+        source_id
+        for assessment in evaluation.objective_assessments
+        if assessment.task_id in initial_task_ids
+        for source_id in assessment.supporting_source_ids
+    ]
+
+    return list(dict.fromkeys(source_ids))
+
+def build_evaluation_section(
+    state: ResearchState,
+    citation_map: dict[str, int] | None = None,
+) -> list[str]:
     """Generate a section describing evidence quality and gaps."""
+
+    if citation_map is None:
+        citation_map = {}
 
     evaluation = state["evaluation"]
 
@@ -244,11 +276,15 @@ def build_evaluation_section(
         "not independently verified factual accuracy."
     )
 
+
     # Include evaluation reasoning and context limitations.
     if evaluation.reasoning:
         sections.extend([
             "### Evaluation Reasoning",
-            evaluation.reasoning,
+            format_source_ids(
+                evaluation.reasoning,
+                citation_map,
+            ),
         ])
 
     # Display coverage of individual initial research objectives.
@@ -270,12 +306,35 @@ def build_evaluation_section(
             status = assessment.status.replace("_", " ").title()
             priority = "Critical" if task.is_critical else "Optional"
 
+
+            assessment_citation_map = {
+                source_id: citation_map[source_id]
+                for source_id in assessment.supporting_source_ids
+                if source_id in citation_map
+            }
+
+            formatted_reasoning = format_source_ids(
+                assessment.reasoning,
+                assessment_citation_map,
+            )
+
+            supporting_citations = " ".join(
+                f"[{number}]"
+                for number in assessment_citation_map.values()
+            )
+
             sections.extend([
                 f"#### {task.objective}",
                 f"**Priority:** {priority}",
                 f"**Coverage:** {status}",
-                f"**Reasoning:** {assessment.reasoning}",
+                f"**Reasoning:** {formatted_reasoning}",
             ])
+
+            if supporting_citations:
+                sections.append(
+                    f"**Supporting sources:** {supporting_citations}"
+                )
+
 
     categories = {
         "Missing Information": evaluation.missing_information,
@@ -283,11 +342,15 @@ def build_evaluation_section(
         "Conflicting Information": evaluation.conflicting_information,
     }
 
+
     for heading, items in categories.items():
         sections.append(f"### {heading}")
 
         if items:
-            sections.extend(f"- {item}" for item in items)
+            sections.extend(
+                f"- {format_source_ids(item, citation_map)}"
+                for item in items
+            )
         else:
             sections.append("None identified by the evaluator.")
 
@@ -300,7 +363,9 @@ def format_report(
 ) -> str:
     """Convert a structured research report into Markdown."""
 
-    evidence_map = build_evidence_map(state["evidence"])
+    all_evidence_map = build_evidence_map(state["evidence"])
+
+    evidence_map = all_evidence_map.copy()
 
     # Restrict citations to evidence actually supplied to the LLM.
     if optimized_context is not None:
@@ -315,13 +380,22 @@ def format_report(
             if source_id in included_ids
         }
 
+
     validate_citations(report, evidence_map)
 
     citation_map = build_citation_map(report)
 
+    # Extend numbering using validated evaluator sources.
+    citation_map = extend_citation_map(
+        citation_map=citation_map,
+        source_ids=get_evaluation_source_ids(state),
+        evidence_map=all_evidence_map,
+    )
+
+    # Include both finding and evaluation references.
     references = build_references(
         citation_map,
-        evidence_map,
+        all_evidence_map,
     )
 
     research_status = (
@@ -351,7 +425,14 @@ def format_report(
             f"{finding.content} {citations}",
         ])
 
-    sections.extend(build_evaluation_section(state))
+
+    sections.extend(
+        build_evaluation_section(
+            state,
+            citation_map=citation_map,
+        )
+    )
+
     sections.append("## Limitations")
 
     # Copy limitations without modifying the generated report.
@@ -431,7 +512,24 @@ def generate_fallback_report(
     else:
         sections.append("No evidence was collected.")
 
-    sections.extend(build_evaluation_section(state))
+    # Map source IDs to their existing evidence numbers.
+    citation_map = {}
+
+    for number, evidence in enumerate(
+        state["evidence"], start=1
+    ):
+        citation_map.setdefault(
+            evidence.source_id,
+            number,
+        )
+
+    sections.extend(
+        build_evaluation_section(
+            state,
+            citation_map=citation_map,
+        )
+    )
+
     sections.extend([
         "## Limitations",
         "The collected evidence has not been fully synthesized "

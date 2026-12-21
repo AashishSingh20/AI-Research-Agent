@@ -12,6 +12,8 @@ from research_agent.utils.citations import (
     build_citation_map,
     build_references,
     calculate_citation_validity,
+    extend_citation_map,
+    format_source_ids,
 )
 
 
@@ -252,3 +254,212 @@ def test_calculate_citation_validity(
     )
 
     assert result == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    "initial_map, source_ids, available_ids, expected",
+    [
+        # Add a new valid source.
+        (
+            {"source-1": 1},
+            ["source-2"],
+            ["source-1", "source-2"],
+            {"source-1": 1, "source-2": 2},
+        ),
+
+        # Preserve existing citation numbers.
+        (
+            {"source-1": 1, "source-2": 2},
+            ["source-3", "source-1"],
+            ["source-1", "source-2", "source-3"],
+            {"source-1": 1, "source-2": 2, "source-3": 3},
+        ),
+
+        # Ignore duplicate source IDs.
+        (
+            {"source-1": 1},
+            ["source-2", "source-2"],
+            ["source-1", "source-2"],
+            {"source-1": 1, "source-2": 2},
+        ),
+
+        # Ignore unknown source IDs.
+        (
+            {"source-1": 1},
+            ["unknown-source"],
+            ["source-1"],
+            {"source-1": 1},
+        ),
+
+        # Start numbering from an empty map.
+        (
+            {},
+            ["source-1", "source-2"],
+            ["source-1", "source-2"],
+            {"source-1": 1, "source-2": 2},
+        ),
+
+        # Handle empty source IDs.
+        (
+            {"source-1": 1},
+            [],
+            ["source-1"],
+            {"source-1": 1},
+        ),
+
+        # Handle empty evidence.
+        (
+            {},
+            ["source-1"],
+            [],
+            {},
+        ),
+
+        # Continue from the highest citation number.
+        (
+            {"source-1": 5},
+            ["source-2"],
+            ["source-1", "source-2"],
+            {"source-1": 5, "source-2": 6},
+        ),
+    ],
+)
+def test_extend_citation_map(
+    initial_map,
+    source_ids,
+    available_ids,
+    expected,
+):
+    """Verify safe extension of citation numbering."""
+
+    evidence = [
+        Evidence(
+            source_id=source_id,
+            title="Research Paper",
+            url=f"https://example.com/{source_id}",
+            content="Sample research content.",
+            search_query="Agentic AI",
+        )
+        for source_id in available_ids
+    ]
+
+    evidence_map = build_evidence_map(evidence)
+
+    original_map = initial_map.copy()
+
+    result = extend_citation_map(
+        initial_map,
+        source_ids,
+        evidence_map,
+    )
+
+    assert result == expected
+
+    # Ensure the original dictionary remains unchanged.
+    assert initial_map == original_map
+
+    # Ensure a separate dictionary is returned.
+    assert result is not initial_map
+
+
+@pytest.mark.parametrize(
+    "text, citation_map, expected",
+    [
+        # Single source ID.
+        (
+            "Supported by source-1.",
+            {"source-1": 1},
+            "Supported by [1].",
+        ),
+
+        # Multiple source IDs.
+        (
+            "Sources source-1 and source-2 agree.",
+            {"source-1": 1, "source-2": 2},
+            "Sources [1] and [2] agree.",
+        ),
+
+        # Repeated source ID.
+        (
+            "source-1 supports the claim in source-1.",
+            {"source-1": 1},
+            "[1] supports the claim in [1].",
+        ),
+
+        # Unknown source ID.
+        (
+            "Supported by source-99.",
+            {"source-1": 1},
+            "Supported by source-99.",
+        ),
+
+        # Prevent partial replacement.
+        (
+            "Sources source-1 and source-10.",
+            {"source-1": 1},
+            "Sources [1] and source-10.",
+        ),
+
+        # Overlapping source IDs.
+        (
+            "Sources source-1 and source-10.",
+            {"source-1": 1, "source-10": 2},
+            "Sources [1] and [2].",
+        ),
+
+        # Empty citation map.
+        (
+            "Supported by source-1.",
+            {},
+            "Supported by source-1.",
+        ),
+
+        # Empty text.
+        (
+            "",
+            {"source-1": 1},
+            "",
+        ),
+
+        # Hexadecimal source IDs.
+        (
+            "Sources 0a419459 and 5ab6a414 agree.",
+            {"0a419459": 1, "5ab6a414": 2},
+            "Sources [1] and [2] agree.",
+        ),
+
+        # Special regex characters.
+        (
+            "Sources source.1 and sourceX1.",
+            {"source.1": 1},
+            "Sources [1] and sourceX1.",
+        ),
+
+        # Already-bracketed source ID.
+        (
+            "Supported by [source-1].",
+            {"source-1": 1},
+            "Supported by [1].",
+        ),
+
+        # Preserve existing numbered citations.
+        (
+            "Supported by [1] and source-2.",
+            {"source-2": 2},
+            "Supported by [1] and [2].",
+        ),
+    ],
+)
+def test_format_source_ids(
+    text,
+    citation_map,
+    expected,
+):
+    """Verify correct formatting of internal source IDs."""
+
+    result = format_source_ids(
+        text,
+        citation_map,
+    )
+
+    assert result == expected
