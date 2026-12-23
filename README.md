@@ -644,6 +644,3 @@ Copyright (c) 2026 Aashish Singh.
 
 Developed as an engineering portfolio project focused on autonomous research, agentic AI workflows, evidence-grounded reporting, and reliable AI application development.
 
----
-
-Developed as an engineering portfolio project focused on autonomous research, agentic AI workflows, evidence-grounded reporting, and reliable AI application development.
