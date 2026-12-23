@@ -1,7 +1,9 @@
-# Deep Research Agent — Technical Design Document
+# Deep Research Agent — Original Technical Design Document
 
 **Version:** 0.1.0  
-**Status:** Draft
+**Status:** Historical design specification
+
+> This document preserves the original project requirements, architecture, and early engineering decisions. Some implementation details have changed during development. For the current system architecture and implemented capabilities, refer to the [README](../README.md) and [Architecture Document](Architecture.md).
 
 ## 1. Problem Statement
 

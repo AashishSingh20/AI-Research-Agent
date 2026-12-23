@@ -28,7 +28,6 @@ class Settings(BaseSettings):
     # API credentials
     groq_api_key: SecretStr
     tavily_api_key: SecretStr | None = None
-    google_api_key: SecretStr | None = None
 
     # LLM configuration
     groq_model: str = "openai/gpt-oss-20b"
@@ -50,7 +49,7 @@ class Settings(BaseSettings):
     # ge=1 ensures that the timeout is always positive.
     search_timeout: int = Field(default=30, ge=1)
 
-        # Evidence context configuration
+    # Evidence context configuration
 
     # Maximum characters retained from each evidence content.
     max_evidence_content_length: int = Field(
