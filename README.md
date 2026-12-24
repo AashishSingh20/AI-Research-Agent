@@ -1,4 +1,3 @@
-
 # Deep Research Agent
 
 An autonomous, evidence-driven AI research agent that plans research tasks, searches the web, evaluates collected evidence, identifies information gaps, performs iterative research, and generates citation-backed research reports within configurable execution budgets.
@@ -8,8 +7,8 @@ Built using Python, LangGraph, LangChain, Groq, Tavily, and Streamlit.
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB)
 ![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-6366F1)
 ![Streamlit](https://img.shields.io/badge/Frontend-Streamlit-FF4B4B)
-![Tests](https://img.shields.io/badge/Day%208%20Tests-789%20Passed-brightgreen)
-![Coverage](https://img.shields.io/badge/Day%208%20Coverage-92.39%25-brightgreen)
+![Tests](https://img.shields.io/badge/Day%2010%20Tests-816%20Passed-brightgreen)
+![Coverage](https://img.shields.io/badge/Day%2010%20Coverage-92.49%25-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT-blue.svg)
 
 ## Table of Contents
@@ -76,7 +75,9 @@ The project emphasizes agent orchestration, evidence grounding, bounded executio
 
 - Configurable search, LLM, iteration, and execution-time budgets.
 - Request timeout configuration.
-- Error classification and controlled retries.
+- Error classification and controlled retries, including recognized provider structured-output validation failures.
+- Strict JSON schema output for evaluation, reporting, and groundedness assessment.
+- Sanitized provider error diagnostics.
 - Rate-limit recovery with exponential backoff and jitter.
 - Evidence context optimization.
 - Reserved reporting time and LLM capacity.
@@ -530,55 +531,50 @@ uv run python -m pytest tests/test_app.py -q
 ### Measure Backend and Frontend Coverage
 
 ```powershell
-uv run python -m pytest --cov=research_agent --cov=frontend --cov=app --cov-report=term-missing -q
+uv run --locked python -m pytest --cov=research_agent --cov=frontend --cov=app --cov-report=term-missing -q
 ```
 
 ### Recorded Automated Testing Results
 
-Day 8 validation results recorded on December 21, 2026:
+Day 10 validation results recorded on December 24, 2026:
 
 | Metric | Observed result |
 |---|---:|
-| Automated tests | 789 |
-| Passed | 789 |
+| Automated tests | 816 |
+| Passed | 816 |
 | Failed | 0 |
-| Python statement coverage | 92.39% |
-| Total executable statements | 1,971 |
-| Covered statements | 1,821 |
+| Python statement coverage | 92.49% |
+| Total executable statements | 1,997 |
+| Covered statements | 1,847 |
 | Uncovered statements | 150 |
+| Test execution duration | 26.27 seconds |
 
 The coverage measurement includes the research backend, Python frontend modules, and Streamlit application. It excludes the CLI, benchmark runner, and browser JavaScript coverage.
 
-### Recorded Live Benchmark Results
+### Recorded Benchmark Results
 
-Individual BM-01 benchmark recorded during Day 7:
+Day 10 evaluated all six benchmark cases: five live web research cases and one controlled synthetic evidence case.
 
-| Metric | Observed result |
-|---|---:|
-| Research question | What is vector search and how does it work? |
-| Completed research tasks | 4/4 |
-| Collected evidence | 20 |
-| Estimated objective coverage | 100% |
-| Supported findings | 5/5 |
-| Groundedness score | 1.0 |
-| Agent execution duration | 18.906 seconds |
-| Research iterations | 1 |
-| Search calls | 4 |
-| Agent LLM calls | 4 |
-| Unresolved agent errors | 0 |
-| Termination reason | `evidence_sufficient` |
-| Structured report generation | Successful |
-| Citation ID validation | Successful |
+| Case | Duration (s) | Evidence | Estimated coverage | Research status | Groundedness |
+|---|---:|---:|---:|---|---:|
+| BM-01 | 40.016 | 20 | 100% | Complete | Unavailable |
+| BM-02 | 19.797 | 15 | 100% | Complete | Unavailable |
+| BM-03 | 44.891 | 21 | 100% | Complete | Unavailable |
+| BM-04 | 53.594 | 20 | 100% | Complete | 1.00 |
+| BM-05 | 29.250 | 5 | 20% | Incomplete (expected) | Unavailable |
+| BM-06 | 4.672 | 2 | 0% | Incomplete (expected) | 0.8333 |
 
-Groundedness assessment was executed separately and took approximately 24 additional seconds. Its API calls and duration are excluded from the main agent execution metrics.
+All six latest executions matched their expected research completion status, generated structured reports, saved reports, and recorded zero agent errors. BM-05 terminated at the restricted search budget; BM-06 disclosed conflicting synthetic evidence and uncertainty.
 
-These results describe an individual execution and do not establish average performance, general factual accuracy, or guaranteed reliability.
+These are the latest individual results, including selective reruns under different structured-output configurations. They are not a uniform final-configuration benchmark or a statistical reliability estimate. Earlier runs encountered evaluator and reporter failures. Groundedness succeeded in only two of the six latest runs; its separate API calls and duration are excluded from agent metrics. Estimated coverage measures planner-generated objectives, not independent benchmark objective coverage. Manual review identified source-quality and citation-formatting limitations.
 
 ### Reliability and Browser Validation
 
 Recorded experiments and manual testing include:
 
 - HTTP 429 rate-limit recovery.
+- Bounded retries for recognized Groq HTTP 400 `json_validate_failed` errors.
+- Manual Day 10 browser validation, including fallback report preservation after reporter failure.
 - Search and LLM budget exhaustion.
 - Structured and fallback report generation.
 - Research question and report restoration.
@@ -595,9 +591,12 @@ Detailed experimental results, comparative observations, testing limitations, an
 - External provider rate limits and service failures can affect research execution.
 - Execution-time thresholds are not guaranteed hard wall-clock deadlines.
 - Fallback reports may contain incomplete research results.
-- The complete six-case benchmark dataset requires further live validation.
-- The observed HTTP 400 evaluation failure requires further provider diagnostics.
-- Live verification of updated structured-report citation formatting remains pending.
+- All six benchmark cases were evaluated, but a uniform final-configuration rerun and independent factual verification remain outstanding.
+- Groq structured-output validation failures can persist despite strict schemas and bounded retries; the exact underlying cause is not established.
+- Four of six latest groundedness assessments were unsuccessful.
+- Live report review found occasional raw identifiers in free-text sections and weaknesses in authoritative source selection.
+- Reference URLs were not independently verified.
+- An intermittent Streamlit test timeout and a fragment warning remain unresolved.
 - Streamlit AppTest does not execute browser JavaScript storage components.
 - Browser storage is local to the browser profile and application origin.
 - Browser report history is not synchronized across devices.
@@ -617,7 +616,7 @@ Detailed experimental results, comparative observations, testing limitations, an
 | Day 7 | Research quality and benchmarking | Completed |
 | Day 8 | Streamlit frontend and browser persistence | Completed |
 | Day 9 | Documentation and dependency packaging | Completed |
-| Day 10 | Final system validation | Planned |
+| Day 10 | Final system validation | Completed with documented limitations |
 | Day 11 | Deployment | Planned |
 
 ## Technical Documentation
@@ -627,8 +626,6 @@ Detailed experimental results, comparative observations, testing limitations, an
 | [Architecture](docs/Architecture.md) | Current system architecture, workflow, state, models, and reliability mechanisms |
 | [Validation](docs/Validation.md) | Testing strategy, benchmarks, historical experiments, and validation limitations |
 | [Original Project Design](docs/Project_Design.md) | Historical design specification and early architectural decisions |
-
-The original project design is retained for historical reference. The current architecture document describes the implemented system.
 
 The original project design is retained for historical reference. The current architecture document describes the implemented system.
 
@@ -643,4 +640,3 @@ Copyright (c) 2026 Aashish Singh.
 ---
 
 Developed as an engineering portfolio project focused on autonomous research, agentic AI workflows, evidence-grounded reporting, and reliable AI application development.
-

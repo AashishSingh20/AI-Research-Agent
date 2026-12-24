@@ -1,4 +1,3 @@
-
 # Deep Research Agent — Testing and Validation
 
 ## 1. Validation Overview
@@ -33,11 +32,10 @@ The project uses pytest as its automated testing framework.
 |---|---:|
 | Day 7 — Research quality improvements | 651 |
 | Day 8 — Frontend and persistence | 789 |
+| Day 9 — Dependency packaging | 789 |
+| Day 10 — Final system validation | 816 |
 
-The latest confirmed full regression during Day 9 also passed
-following dependency and configuration cleanup.
-
-Final regression testing after all Day 9 changes remains pending.
+The Day 10 full regression passed with zero failures in 26.27 seconds before formatting-only cleanup.
 
 ### 2.2 Test Coverage Areas
 
@@ -88,27 +86,21 @@ Mock-based tests do not replace live external service validation.
 
 Code coverage is measured using pytest-cov.
 
-### 3.1 Recorded Day 8 Coverage
+### 3.1 Recorded Coverage by Checkpoint
 
-| Metric | Recorded result |
-|---|---:|
-| Measured Python statements | 1,971 |
-| Covered statements | 1,821 |
-| Uncovered statements | 150 |
-| Overall statement coverage | 92.39% |
-| Passing automated tests | 789 |
+| Metric | Day 8 | Day 9 | Day 10 |
+|---|---:|---:|---:|
+| Measured Python statements | 1,971 | 1,970 | 1,997 |
+| Covered statements | 1,821 | 1,820 | 1,847 |
+| Uncovered statements | 150 | 150 | 150 |
+| Overall statement coverage | 92.39% | 92.39% | 92.49% |
+| Passing automated tests | 789 | 789 | 816 |
 
-Selected component coverage:
-
-| Component | Recorded coverage |
-|---|---:|
-| Streamlit application | 80% |
-| Frontend serialization | 100% |
-
-These measurements represent the Day 8 development checkpoint.
-
-They should not be interpreted as a new measurement of the current
-working tree following Day 9 changes.
+Day 10 selected component coverage: application 80%, serialization 100%,
+error classification 100%, groundedness 100%, execution and routing 100%,
+retry utilities 97%, evaluator 97%, reporter 97%, researcher 94%,
+and citation utilities 98%. The application accounts for 120 uncovered statements.
+The measured scope excludes the CLI, benchmark runner and browser JavaScript.
 
 ### 3.2 Coverage Interpretation
 
@@ -289,40 +281,36 @@ may change between executions.
 
 ### 5.3 Benchmark Evaluation
 
-Benchmark evaluation considers:
+The runner records agent execution metrics, estimated planner-objective coverage,
+report availability, termination and errors. It separately attempts LLM-based
+finding groundedness assessment. Automated behavior checks compare research
+completion and, where specified, expected termination reason.
 
-- Research objective coverage.
-- Critical information gaps.
-- Citation correctness.
-- Groundedness.
-- Execution duration.
-- Search and LLM resource consumption.
-- Research iterations.
-- Termination behavior.
-- Report availability.
-- Execution errors.
+Fixed benchmark objectives, citation presentation, source authority, disclosure
+and conflict handling are reviewed manually. The runner does not automatically
+verify every expected behavior flag, reference fact or reference URL. Planner
+objectives may differ from fixed benchmark objectives. Groundedness calls and
+elapsed time are excluded from main agent metrics.
 
 ### 5.4 Benchmark Status
 
-The complete six-case live benchmark remains pending.
-
-Individual recorded research executions should not be interpreted
-as aggregate benchmark performance.
-
-No dataset-wide average coverage, groundedness, success rate or
-execution duration is claimed before the complete benchmark has
-been executed and evaluated.
+All six cases were executed on Day 10: five live-search cases and one controlled
+synthetic-evidence case (BM-06). Latest executions matched expected completion
+behavior in six of six cases. All six saved structured reports with zero recorded
+agent errors. Only two latest groundedness assessments succeeded. The latest
+results span different implementation checkpoints and are not a controlled
+measurement of the final configuration. Detailed results appear in the Day 10 section.
 
 ## 6. Recorded Experimental Results
 
-Detailed historical experiments from Days 4–8 are preserved
+Detailed historical experiments from Days 4–10 are preserved
 in the Live Research Validation section of this document.
 
 These experiments cover iterative research, structured report
 generation, rate-limit recovery, budget exhaustion, research
 quality assessment, and frontend integration.
 
-The final individual BM-01 benchmark was recorded during Day 7.
+The Day 7 BM-01 experiment is retained as a historical checkpoint; Day 10 includes a new BM-01 execution.
 
 Historical experimental results represent individual executions
 and should not be interpreted as aggregate system performance.
@@ -410,9 +398,7 @@ localStorage and IndexedDB.
 Automated Python frontend tests and serialization tests provide
 partial validation of this behavior.
 
-Additional real-browser validation is required to assess
-JavaScript integration, browser persistence and complete
-end-to-end user interactions.
+Manual browser checks were performed on Days 8 and 10. These cover exercised interactions only; comprehensive JavaScript and cross-browser validation remain future work.
 
 ## 8. Known Issues and Observations
 
@@ -436,22 +422,34 @@ not been established.
 
 ### 8.2 Groq HTTP 400 Response
 
-A Groq HTTP 400 response has been identified as requiring
-additional investigation during final system validation.
+Day 10 diagnostics identified `json_validate_failed` in live Groq HTTP 400
+responses. Safe logging now records HTTP status and provider code without
+logging raw provider bodies or generated content. This specific Groq error is
+classified as retryable output parsing; other HTTP 400 errors remain non-retryable.
+Strict JSON schema mode was enabled for evaluator, reporter and groundedness.
 
-The root cause has not been conclusively established.
+Observed evaluator success was 2/6 in original benchmark executions and 4/4
+in selected reruns after improvements. These small, non-controlled samples do
+not establish causation or a production success rate. JSON validation failures
+still occurred in groundedness and live frontend report generation after strict
+mode was enabled. The precise provider-side cause remains unresolved.
 
-Status: Investigation pending.
+Status: failure category identified and mitigated; not eliminated.
 
 ### 8.3 Live Citation Formatting
 
-Additional live research execution is required to verify citation
-formatting in generated reports.
+Day 10 structured reports were manually inspected for sequential numbering,
+reference mapping and disclosure. Finding citation IDs passed application
+validation. Some reports still exposed internal source or task identifiers in
+free text. Source URLs and all factual claims were not independently verified.
 
-Automated citation validation tests do not independently confirm
-every possible live LLM output format.
+Status: live verification completed with limitations.
 
-Status: Final live verification pending.
+### 8.4 Streamlit Fragment Lifecycle Warning
+
+A fragment-not-found warning appeared after a Day 10 fallback report was saved.
+Subsequent manual history, rendering, refresh, download and deletion checks
+passed. The warning was not independently reproduced or resolved.
 
 ## 9. Reproducing Validation Results
 
@@ -478,7 +476,7 @@ uv run python -m pytest -q
 ### 9.4 Run Tests with Coverage
 
 ```powershell
-uv run python -m pytest --cov=research_agent --cov=frontend --cov=app --cov=main --cov-report=term-missing
+uv run --locked python -m pytest --cov=research_agent --cov=frontend --cov=app --cov-report=term-missing -q
 ```
 
 Coverage results depend on the selected modules, current source
@@ -512,24 +510,23 @@ Live benchmark execution may consume external API resources.
 Consult the benchmark runner implementation and project README
 for supported benchmark execution options.
 
-## 10. Pending Final System Validation
-
-The following activities remain scheduled for final system
-validation.
+## 10. Final System Validation Status
 
 | Validation activity | Status |
 |---|---|
-| Final post-cleanup automated regression | Pending |
-| Updated Python coverage measurement | Pending |
-| Complete six-case live benchmark | Pending |
-| Aggregate benchmark analysis | Pending |
-| Groq HTTP 400 root-cause investigation | Pending |
-| Live citation formatting verification | Pending |
-| Remaining reliability scenarios | Pending |
-| Additional real-browser validation | Pending |
+| Full automated regression | Passed: 816 tests |
+| Updated Python coverage | Measured: 92.49% |
+| Six-case benchmark execution | Completed with quality limitations |
+| Benchmark comparison | Descriptive analysis completed |
+| Groq HTTP 400 investigation | Failure category identified; provider cause unresolved |
+| Live citation formatting | Verified with limitations |
+| Targeted reliability regression | Passed |
+| Manual browser validation | Completed for exercised flows |
+| Dependency lock and targeted credential checks | Passed |
+| Hosted deployment validation | Pending (Day 11) |
 
-Results should be recorded only after the corresponding
-validation activity has been completed.
+No comprehensive security audit, independent fact-checking, load testing or
+production reliability certification is claimed.
 
 ## 11. Validation Limitations
 
@@ -565,19 +562,25 @@ The current validation strategy has the following limitations:
 12. Application-level execution controls do not guarantee strict
     wall-clock deadlines.
 
+13. Latest benchmark results span different implementation checkpoints;
+    groundedness was unavailable in four of six latest results.
+
+14. Planner criticality can differ from fixed benchmark requirements.
+    Academic source prioritization, internal identifier formatting and
+    duplicate gap descriptions remain improvement areas.
+
+15. Targeted credential checks do not cover all secret formats or Git history.
+
 ## 12. Validation Summary
 
-The Deep Research Agent includes automated testing, structured
-data validation, deterministic execution controls, research
-quality assessment, and benchmarking infrastructure.
+Day 10 completed the planned local validation cycle with 816 passing tests,
+92.49% Python statement coverage, six benchmark cases executed and manual
+browser checks. All six latest benchmark executions matched expected completion
+behavior, but groundedness and source-quality requirements remain partially met.
 
-Recorded development checkpoints demonstrate substantial
-automated test coverage and successful individual research
-executions.
-
-The complete live benchmark and remaining end-to-end validation
-activities must be completed before making broader claims about
-system-wide research quality and reliability.
+The project is ready to proceed to deployment preparation with documented
+limitations. Hosted behavior, provider reliability and independent factual
+accuracy have not been established.
 
 ## Related Documentation
 
@@ -870,3 +873,108 @@ configuration cleanup, and unused asset removal.
 
 The full live benchmark suite, remaining provider diagnostics,
 and production deployment require separate validation.
+
+---
+
+## Day 10 — Final System Validation
+
+Validation date: December 24, 2026.
+
+### Reliability Improvements
+
+- Added sanitized HTTP status and provider-code diagnostics, including nested provider error bodies.
+- Classified Groq `json_validate_failed` as retryable output parsing while retaining bounded retries.
+- Enabled strict JSON schema mode for evaluator, reporter and groundedness.
+- Added a dedicated groundedness validation exception and benchmark diagnostic details.
+- Extended regression tests for provider error classification, diagnostics and retry recovery.
+
+### Latest Benchmark Results
+
+| Case | Mode | Agent duration | Tasks completed | Evidence | Search calls | Agent LLM calls | Coverage | Groundedness | Termination |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| BM-01 | Live | 40.02s | 4/4 | 20 | 4 | 5 | 100% | N/A | evidence_sufficient |
+| BM-02 | Live | 19.80s | 3/3 | 15 | 3 | 4 | 100% | N/A | evidence_sufficient |
+| BM-03 | Live | 44.89s | 5/5 | 21 | 5 | 4 | 100% | N/A | evidence_sufficient |
+| BM-04 | Live | 53.59s | 4/4 | 20 | 4 | 5 | 100% | 100% | evidence_sufficient |
+| BM-05 | Live, restricted budget | 29.25s | 1/5 | 5 | 1 | 5 | 20% | N/A | search_budget_exhausted |
+| BM-06 | Controlled evidence | 4.67s | 4/4 | 2 | 0 | 3 | 0% | 83.33% | controlled_evidence_exhausted |
+
+All six latest executions used one research iteration, saved structured reports,
+recorded zero agent errors and matched expected completion behavior. BM-05 also
+matched its expected termination reason. Each case remains a partial overall pass
+because not all quality requirements were established. N/A denotes an unavailable
+assessment, not a zero score. BM-06 task completion reflects controlled evidence
+injection, not successful objective coverage.
+
+### Benchmark Quality Observations
+
+| Case | Manual report content coverage | Remaining limitations |
+|---|---:|---|
+| BM-01 | 100% | Groundedness failed; index behavior overgeneralized |
+| BM-02 | 100% | Groundedness validation failed; mixed source quality |
+| BM-03 | 100% | Groundedness retries exhausted; numerical claims lack context; only one of five objectives critical |
+| BM-04 | 100% | Primary academic source absent; authority requirement only partially satisfied |
+| BM-05 | 30% | Incomplete disclosure present; pending tasks not explicitly labeled; weak sources; groundedness failed |
+| BM-06 | 100% | Conflicting synthetic claims preserved without selecting an unsupported answer; raw IDs and duplicate gaps; groundedness partially supported |
+
+Manual coverage measures report content against fixed benchmark objectives using
+adequate/partial/inadequate scores of 1/0.5/0. It is not independent factual
+verification. BM-06's 0% agent coverage reflects planner objectives requiring
+sources not present in the synthetic evidence, rather than failure to report the
+conflict. Original BM-03 and BM-04 executions produced fallback reports; selected
+reruns recovered structured reporting. The original six executions had two
+successful evaluations; four selected reruns had four successful evaluations.
+Provider capacity, plans and evidence may vary; no causal or statistical claim
+is made. Groundedness assessment is outside the main agent metrics.
+
+### Failure Scenario Validation
+
+Twelve targeted reliability test suites passed, covering budgets, errors, retries,
+execution recovery, routing, reporting, research, evaluation, follow-up,
+groundedness and benchmark execution. Exact targeted test count and duration
+were not recorded. Live experiments also demonstrated bounded retries and fallback
+report preservation. Strict mode did not eliminate provider JSON failures.
+
+### Frontend Validation
+
+A live RAG hallucination and limitations question completed evidence evaluation
+with 100% estimated coverage in 47.56 seconds, four completed tasks, 19 evidence
+entries, four search calls and five LLM calls. Two errors were recorded: one
+search result processing failure and a reporter failure after two HTTP 429
+responses followed by HTTP 400 `json_validate_failed`. A 25,863-character
+fallback report was saved. The UI distinguished research completion from report
+failure. A subsequent fragment lifecycle warning remains unresolved.
+
+Manual checks passed for application startup, submission and result display,
+resource metrics, fallback rendering, evidence and URLs, error display, existing
+structured report rendering, report history, switching, refresh persistence,
+Markdown download, deletion, settings display and example selection. History
+operations did not trigger new research calls according to manual checks.
+Frontend and serialization regression suites passed. Cancellation was not
+retested on Day 10; Day 8 records the earlier cancellation check.
+
+### Final Regression and Repository Checks
+
+| Metric | Day 9 | Day 10 |
+|---|---:|---:|
+| Passing tests | 789 | 816 |
+| Failed tests | 0 | 0 |
+| Measured statements | 1,970 | 1,997 |
+| Covered statements | 1,820 | 1,847 |
+| Uncovered statements | 150 | 150 |
+| Statement coverage | 92.39% | 92.49% |
+| Test duration | 34.42s | 26.27s |
+
+The full regression was executed with locked dependencies on Windows and Python
+3.11.15. Dependency lock consistency passed (77 packages reported by the lock
+check). Whitespace issues were corrected after the regression. The `.env` file
+was ignored and not tracked; `.env.example` was tracked. A targeted scan of
+tracked files for Groq and Tavily key patterns returned no matches. These checks
+are not a comprehensive security audit.
+
+### Deployment Readiness
+
+Local validation is complete with documented limitations. Day 11 should verify
+hosted installation, secret configuration, startup, a bounded live smoke test,
+report persistence and failure behavior in the deployed environment. Production
+availability, load capacity and independent research accuracy remain unverified.

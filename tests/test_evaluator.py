@@ -76,7 +76,9 @@ def test_evaluator_success():
         assert result["evaluation"].critical_missing_information == ["Security risks"]
         assert result["evaluation"].suggested_queries == expected.suggested_queries
         mock_llm.return_value.with_structured_output.assert_called_once_with(
-            RawEvaluationResult, method="json_schema"
+            RawEvaluationResult,
+            method="json_schema",
+            strict=True,
         )
 
         # Verify the LLM call counter.
@@ -239,7 +241,7 @@ def test_evaluator_prompt_content():
             mock_llm.return_value
             .with_structured_output.return_value.invoke
         )
-        
+
         # Simulate a valid structured LLM response.
         mock_invoke.return_value = RawEvaluationResult(
             is_sufficient=False,
@@ -250,7 +252,7 @@ def test_evaluator_prompt_content():
             suggested_queries=["Real-world Agentic AI applications"],
             reasoning="The evidence provides a definition but lacks applications.",
         )
-        
+
         result = evaluator_node(state)
         assert result["evaluation"] is not None
         assert result["evaluation"].coverage_score == 0.0

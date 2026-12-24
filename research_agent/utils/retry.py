@@ -274,11 +274,48 @@ def execute_with_retry(
 
             category = classify_error(exc)
 
+            # Extract safe HTTP diagnostic information.
+            status_code = getattr(exc, "status_code", None)
+
+            if status_code is None:
+                response = getattr(exc, "response", None)
+                status_code = getattr(response, "status_code", None)
+
+            if type(status_code) is not int or not 100 <= status_code <= 599:
+                status_code = None
+
+            # Extract the provider error code without logging the response body.
+            provider_code = getattr(exc, "code", None)
+
+            # Some providers, including Groq, store error codes
+            # inside the decoded response body.
+            if provider_code is None:
+                body = getattr(exc, "body", None)
+
+                if isinstance(body, dict):
+                    error_details = body.get("error")
+
+                    if isinstance(error_details, dict):
+                        provider_code = error_details.get("code")
+
+                    if provider_code is None:
+                        provider_code = body.get("code")
+
+            # Reject malformed provider error codes.
+            if (
+                not isinstance(provider_code, str)
+                or re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", provider_code) is None
+            ):
+                provider_code = None
+
             logger.warning(
-                "%s request failed. Error type: %s, Category: %s",
+                "%s request failed. Error type: %s, Category: %s, "
+                "HTTP status: %s, Provider code: %s",
                 operation_name,
                 type(exc).__name__,
                 category.value,
+                status_code,
+                provider_code,
             )
 
             # Stop if the error cannot be retried.
@@ -367,7 +404,7 @@ def invoke_with_retry(
             start,
             delay,
             reserve_for_report=reserve_for_report,
-            
+
         ),
         operation_name="LLM",
         max_retries=max_retries,

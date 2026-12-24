@@ -19,6 +19,7 @@ from research_agent.nodes.reporter import is_research_complete
 from research_agent.utils.groundedness import (
     assess_groundedness,
     calculate_groundedness,
+    GroundednessValidationError,
 )
 
 # Locate the benchmark directory.
@@ -105,6 +106,14 @@ def evaluate_report_groundedness(state: ResearchState) -> dict:
             "score": score,
             "status": "success",
             "assessments": assessment.model_dump(mode="json"),
+        }
+
+    except GroundednessValidationError as exc:
+        return {
+            "score": None,
+            "status": "failed",
+            "reason": type(exc).__name__,
+            "details": str(exc),
         }
 
     except Exception as exc:
@@ -205,7 +214,7 @@ def main() -> None:
     """Execute benchmark cases and preserve collected results."""
 
     configure_logging(get_settings().log_level)
-    
+
     parser = argparse.ArgumentParser(
         description="Run research agent benchmarks."
     )

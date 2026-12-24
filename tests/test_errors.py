@@ -4,6 +4,16 @@ import httpx
 import tavily.errors as tavily_errors
 import requests
 
+import groq
+import httpx
+import pytest
+
+from research_agent.utils.errors import (
+    ErrorCategory,
+    classify_error,
+    is_retryable_category,
+)
+
 from pydantic import BaseModel, ValidationError
 from langchain_core.exceptions import OutputParserException
 
@@ -121,7 +131,7 @@ def test_output_parser_error():
     error = OutputParserException("Missing required fields")
 
     assert classify_error(error) == ErrorCategory.OUTPUT_PARSING
-    
+
 # Test categories that allow retries.
 @pytest.mark.parametrize(
     "category",
@@ -208,3 +218,86 @@ def test_requests_http_error_without_response():
     )
 
     assert classify_error(error) == ErrorCategory.UNKNOWN
+
+@pytest.mark.parametrize(
+    "body, expected_category, expected_retryable",
+    [
+        (
+            {"error": {"code": "json_validate_failed"}},
+            ErrorCategory.OUTPUT_PARSING,
+            True,
+        ),
+        (
+            {"code": "json_validate_failed"},
+            ErrorCategory.OUTPUT_PARSING,
+            True,
+        ),
+        (
+            {"error": {"code": "invalid_request_error"}},
+            ErrorCategory.INVALID_REQUEST,
+            False,
+        ),
+        (
+            {"error": {"code": "invalid_api_parameter"}},
+            ErrorCategory.INVALID_REQUEST,
+            False,
+        ),
+        (
+            {"error": {"message": "Bad request"}},
+            ErrorCategory.INVALID_REQUEST,
+            False,
+        ),
+        (
+            {"error": "Invalid structure"},
+            ErrorCategory.INVALID_REQUEST,
+            False,
+        ),
+        (
+            {"error": {"code": 123}},
+            ErrorCategory.INVALID_REQUEST,
+            False,
+        ),
+        (
+            "Non-JSON response",
+            ErrorCategory.INVALID_REQUEST,
+            False,
+        ),
+        (
+            None,
+            ErrorCategory.INVALID_REQUEST,
+            False,
+        ),
+        (
+            {},
+            ErrorCategory.INVALID_REQUEST,
+            False,
+        ),
+    ],
+)
+def test_groq_bad_request_classification(
+    body,
+    expected_category,
+    expected_retryable,
+):
+    """Only known Groq JSON validation failures allow retries."""
+
+    request = httpx.Request(
+        "POST",
+        "https://api.groq.com/openai/v1/chat/completions",
+    )
+
+    response = httpx.Response(
+        status_code=400,
+        request=request,
+    )
+
+    error = groq.BadRequestError(
+        "Simulated bad request",
+        response=response,
+        body=body,
+    )
+
+    category = classify_error(error)
+
+    assert category == expected_category
+    assert is_retryable_category(category) is expected_retryable

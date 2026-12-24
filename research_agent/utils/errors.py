@@ -50,7 +50,7 @@ def classify_error(error: Exception) -> ErrorCategory:
     # Handle malformed structured LLM responses.
     if isinstance(error, OutputParserException):
         return ErrorCategory.OUTPUT_PARSING
-    
+
     # Handle structured data validation failures.
     if isinstance(
         error,
@@ -93,6 +93,22 @@ def classify_error(error: Exception) -> ErrorCategory:
     if status_code == 403:
         return ErrorCategory.PERMISSION
 
+    # Handle Groq structured-output generation failures.
+    if status_code == 400 and isinstance(error, groq.BadRequestError):
+        body = getattr(error, "body", None)
+
+        if isinstance(body, dict):
+            error_details = body.get("error")
+
+            if isinstance(error_details, dict):
+                provider_code = error_details.get("code")
+            else:
+                provider_code = body.get("code")
+
+            if provider_code == "json_validate_failed":
+                return ErrorCategory.OUTPUT_PARSING
+
+    # Other invalid requests remain non-retryable.
     if status_code in (400, 404, 422):
         return ErrorCategory.INVALID_REQUEST
 

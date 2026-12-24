@@ -255,6 +255,7 @@ def evaluator_node(state: ResearchState) -> dict:
         llm = get_llm().with_structured_output(
             RawEvaluationResult,
             method="json_schema",
+            strict=True,
         )
     
     except Exception as exc:

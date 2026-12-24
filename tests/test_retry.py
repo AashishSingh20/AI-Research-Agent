@@ -7,6 +7,9 @@ from time import monotonic
 from research_agent.config import Settings
 from research_agent.utils.budget import BudgetExceededError
 
+import groq
+import httpx
+
 from research_agent.utils.retry import (
     calculate_backoff,
     get_retry_delay,
@@ -1045,3 +1048,214 @@ def test_retry_recovers_from_output_parsing_error(
     assert error is None
     assert generator.invoke.call_count == 2
     mock_sleep.assert_called_once()
+
+@patch("research_agent.utils.budget.monotonic", return_value=100)
+@patch("research_agent.utils.retry.sleep")
+def test_provider_error_diagnostic_logging(
+    mock_sleep,
+    mock_time,
+    caplog,
+):
+    """Verify that provider error diagnostics are logged safely."""
+
+    generator = Mock()
+
+    failure = Exception("Sensitive provider response")
+    failure.status_code = 400
+    failure.code = "json_validate_failed"
+
+    generator.invoke.side_effect = failure
+
+    with caplog.at_level("WARNING"):
+        result, count, error = invoke_with_retry(
+            generator, "Test prompt", 0, 0
+        )
+
+    assert result is None
+    assert count == 1
+    assert error is failure
+
+    assert "Category: invalid_request" in caplog.text
+    assert "HTTP status: 400" in caplog.text
+    assert "Provider code: json_validate_failed" in caplog.text
+
+    # Raw provider response must not appear in logs.
+    assert "Sensitive provider response" not in caplog.text
+
+    generator.invoke.assert_called_once()
+    mock_sleep.assert_not_called()
+
+
+@patch("research_agent.utils.budget.monotonic", return_value=100)
+def test_missing_provider_diagnostics(mock_time, caplog):
+    """Verify safe logging when diagnostic fields are unavailable."""
+
+    generator = Mock()
+    failure = ValueError("Invalid response")
+
+    generator.invoke.side_effect = failure
+
+    with caplog.at_level("WARNING"):
+        result, count, error = invoke_with_retry(
+            generator, "Test prompt", 0, 0
+        )
+
+    assert result is None
+    assert count == 1
+    assert error is failure
+
+    assert "HTTP status: None" in caplog.text
+    assert "Provider code: None" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "provider_code",
+    [
+        "invalid code with spaces",
+        "invalid\ncode",
+        "x" * 81,
+        123,
+    ],
+)
+@patch("research_agent.utils.budget.monotonic", return_value=100)
+def test_invalid_provider_code_logging(
+    mock_time,
+    provider_code,
+    caplog,
+):
+    """Verify that malformed provider codes are not logged."""
+
+    generator = Mock()
+
+    failure = Exception("Provider failure")
+    failure.status_code = 400
+    failure.code = provider_code
+
+    generator.invoke.side_effect = failure
+
+    with caplog.at_level("WARNING"):
+        result, count, error = invoke_with_retry(
+            generator, "Test prompt", 0, 0
+        )
+
+    assert result is None
+    assert count == 1
+    assert error is failure
+
+    assert "Provider code: None" in caplog.text
+
+@pytest.mark.parametrize(
+    "body, expected_code",
+    [
+        (
+            {"error": {"code": "json_validate_failed"}},
+            "json_validate_failed",
+        ),
+        (
+            {"code": "invalid_request_error"},
+            "invalid_request_error",
+        ),
+        (
+            {"error": {"code": "rate_limit_exceeded"}},
+            "rate_limit_exceeded",
+        ),
+        ({"error": {"message": "Sensitive response"}}, "None"),
+        ({"error": "Invalid structure"}, "None"),
+        ({"error": {"code": "invalid code"}}, "None"),
+        ({"error": {"code": 123}}, "None"),
+        ("Non-JSON response", "None"),
+        (None, "None"),
+        ({}, "None"),
+    ],
+)
+def test_provider_error_code_from_body(
+    body,
+    expected_code,
+    caplog,
+    monkeypatch,
+):
+    """Verify safe extraction of provider error codes."""
+
+    monkeypatch.setattr(
+        "research_agent.utils.budget.monotonic",
+        lambda: 100.0,
+    )
+
+    error = Exception("Sensitive exception message")
+    error.status_code = 400
+    error.body = body
+
+    generator = Mock()
+    generator.invoke.side_effect = error
+
+    result, call_count, returned_error = invoke_with_retry(
+        generator=generator,
+        prompt="Sensitive research prompt",
+        llm_call_count=0,
+        start_time=100.0,
+    )
+
+    assert result is None
+    assert call_count == 1
+    assert returned_error is error
+    assert generator.invoke.call_count == 1
+
+    assert f"Provider code: {expected_code}" in caplog.text
+    assert "HTTP status: 400" in caplog.text
+
+    assert "Sensitive exception message" not in caplog.text
+    assert "Sensitive research prompt" not in caplog.text
+    assert "Sensitive response" not in caplog.text
+
+def test_recover_from_groq_json_validation_failure(monkeypatch):
+    """Recover from a Groq structured-output generation failure."""
+
+    monkeypatch.setattr(
+        "research_agent.utils.budget.monotonic",
+        lambda: 100.0,
+    )
+
+    monkeypatch.setattr(
+        "research_agent.utils.retry.sleep",
+        lambda _: None,
+    )
+
+    request = httpx.Request(
+        "POST",
+        "https://api.groq.com/openai/v1/chat/completions",
+    )
+
+    response = httpx.Response(
+        status_code=400,
+        request=request,
+    )
+
+    error = groq.BadRequestError(
+        "Simulated JSON validation failure",
+        response=response,
+        body={
+            "error": {
+                "code": "json_validate_failed",
+            },
+        },
+    )
+
+    expected_result = {"status": "success"}
+
+    generator = Mock()
+    generator.invoke.side_effect = [
+        error,
+        expected_result,
+    ]
+
+    result, call_count, returned_error = invoke_with_retry(
+        generator=generator,
+        prompt="Test structured output recovery",
+        llm_call_count=0,
+        start_time=100.0,
+    )
+
+    assert result == expected_result
+    assert call_count == 2
+    assert returned_error is None
+    assert generator.invoke.call_count == 2

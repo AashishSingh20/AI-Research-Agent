@@ -177,6 +177,7 @@ def get_report_generator():
         ResearchReport,
         method="json_schema",
         reasoning_effort="low",
+        strict=True,
     )
 
 def is_research_complete(state: ResearchState) -> bool:

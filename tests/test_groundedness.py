@@ -251,6 +251,7 @@ def test_assess_groundedness_success(mock_get_llm):
     mock_llm.with_structured_output.assert_called_once_with(
         GroundednessAssessment,
         method="json_schema",
+        strict=True,
     )
 
     mock_structured_llm.invoke.assert_called_once()

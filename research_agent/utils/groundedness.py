@@ -1,10 +1,10 @@
 import json
 from time import monotonic
-from research_agent.utils.retry import invoke_with_retry
 
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from research_agent.tools.llm import get_llm
+from research_agent.utils.retry import invoke_with_retry
 
 from research_agent.models import (
     Evidence,
@@ -16,6 +16,11 @@ from research_agent.utils.citations import (
     build_evidence_map,
     validate_citations,
 )
+
+
+class GroundednessValidationError(ValueError):
+    """Raised when a groundedness assessment fails validation."""
+
 
 GROUNDEDNESS_PROMPT = """
 You are an evidence-grounding evaluator.
@@ -94,13 +99,13 @@ def calculate_groundedness(
 
         # Reject indexes outside the report.
         if not 0 <= index < total_findings:
-            raise ValueError(
+            raise GroundednessValidationError(
                 f"Invalid finding index: {index}"
             )
 
         # Prevent the same finding from being counted twice.
         if index in assessed_indexes:
-            raise ValueError(
+            raise GroundednessValidationError(
                 f"Duplicate finding assessment: {index}"
             )
 
@@ -111,11 +116,12 @@ def calculate_groundedness(
 
     # Ensure every finding has been assessed.
     if len(assessed_indexes) != total_findings:
-        raise ValueError(
+        raise GroundednessValidationError(
             "Not all report findings were assessed."
         )
 
     return total_score / total_findings
+
 
 def prepare_groundedness_context(
     report: ResearchReport,
@@ -160,6 +166,7 @@ def prepare_groundedness_context(
 
     return json.dumps(context, ensure_ascii=False)
 
+
 def assess_groundedness(
     report: ResearchReport,
     evidence: list[Evidence],
@@ -173,6 +180,7 @@ def assess_groundedness(
     llm = get_llm().with_structured_output(
         GroundednessAssessment,
         method="json_schema",
+        strict=True,
     )
 
     messages = [
@@ -192,7 +200,9 @@ def assess_groundedness(
 
     # Validate that the response has the expected structure.
     if not isinstance(assessment, GroundednessAssessment):
-        raise ValueError("Invalid groundedness assessment response.")
+        raise GroundednessValidationError(
+            "Invalid groundedness assessment response."
+        )
 
     # Reject duplicate, missing or invalid finding assessments.
     calculate_groundedness(report, assessment)
