@@ -7,12 +7,22 @@ Built using Python, LangGraph, LangChain, Groq, Tavily, and Streamlit.
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB)
 ![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-6366F1)
 ![Streamlit](https://img.shields.io/badge/Frontend-Streamlit-FF4B4B)
-![Tests](https://img.shields.io/badge/Day%2010%20Tests-816%20Passed-brightgreen)
-![Coverage](https://img.shields.io/badge/Day%2010%20Coverage-92.49%25-brightgreen)
+![Tests](https://img.shields.io/badge/Tests-844%20Passed-brightgreen)
+![Coverage](https://img.shields.io/badge/Coverage-92.83%25-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT-blue.svg)
+
+## Live Application
+
+[![Launch Application](https://img.shields.io/badge/Launch-Live%20Application-FF4B4B?logo=streamlit&logoColor=white)](https://aashish-ai-research-agent.streamlit.app/)
+
+The application is publicly deployed on Streamlit Community Cloud and can be accessed without installing dependencies or configuring API credentials.
+
+The hosted application uses shared API resources and enforces application-wide usage limits, concurrent execution protection, and a research cooldown to manage resource consumption.
+
 
 ## Table of Contents
 
+- [Live Application](#live-application)
 - [Project Overview](#project-overview)
 - [Key Features](#key-features)
 - [Application Screenshots](#application-screenshots)
@@ -23,6 +33,7 @@ Built using Python, LangGraph, LangChain, Groq, Tavily, and Streamlit.
 - [Installation](#installation)
 - [Configuration](#configuration)
 - [Running the Application](#running-the-application)
+- [Cloud Deployment](#cloud-deployment)
 - [Report Storage](#report-storage)
 - [Benchmarking](#benchmarking)
 - [Testing and Validation](#testing-and-validation)
@@ -84,6 +95,17 @@ The project emphasizes agent orchestration, evidence grounding, bounded executio
 - Graceful execution recovery.
 - Fallback report generation.
 - Centralized logging and execution metrics.
+
+### Deployment and Resource Protection
+
+- Public deployment on Streamlit Community Cloud.
+- Server-side API credential management through deployment secrets.
+- Application-wide execution locking to prevent overlapping research runs.
+- Configurable daily research execution limits.
+- Configurable cooldown between research executions.
+- Automatic release of execution locks after successful or failed research.
+- Browser-based report persistence without server-side report file storage.
+- Deployment-specific resource budgets to accommodate API provider limits.
 
 ### Interactive Application
 
@@ -279,11 +301,13 @@ AI-Research-Agent/
 │   ├── Project_Design.md
 │   └── Validation.md
 ├── frontend/
+│   ├── execution_guard.py
 │   ├── report_storage.js
 │   ├── report_storage.py
 │   ├── serialization.py
 │   ├── storage.js
-│   └── storage.py
+│   ├── storage.py
+│   └── usage_limiter.py
 ├── research_agent/
 │   ├── nodes/
 │   │   ├── planner.py
@@ -307,6 +331,7 @@ AI-Research-Agent/
 ├── .python-version
 ├── app.py
 ├── main.py
+├── LICENSE
 ├── pyproject.toml
 ├── uv.lock
 └── README.md
@@ -396,11 +421,45 @@ See [.env.example](.env.example) for the complete configuration template.
 | `RETRY_JITTER` | 1 second |
 | `REPORT_TIME_RESERVE` | 30 seconds |
 | `REPORT_LLM_RESERVE` | 1 call |
+| `MAX_DAILY_RESEARCH_RUNS` | 10 |
+| `RESEARCH_COOLDOWN_SECONDS` | 60 seconds |
 | `LOG_LEVEL` | INFO |
 
 The LLM temperature is configured as `0.0`.
 
 Reporter reasoning effort is configured as `low` in the reporter implementation.
+
+### Application-Wide Usage Controls
+
+The Streamlit application implements additional resource protection through a shared execution lock, a daily research limit, and a cooldown between research executions.
+
+- Only one research execution can run at a time within the application process.
+- The daily execution limit is shared across user sessions and resets on the next UTC calendar day.
+- The cooldown begins after an accepted research execution finishes, including failed executions.
+- Rejected research requests do not consume the daily execution allowance.
+- Usage controls apply to the Streamlit application and do not restrict CLI or benchmark executions.
+
+### Cloud Deployment Configuration
+
+The public deployment uses more conservative resource limits to accommodate the available API provider quotas.
+
+| Environment variable | Local default | Cloud deployment |
+|---|---:|---:|
+| `MAX_LLM_CALLS` | 20 | 15 |
+| `MAX_EVIDENCE_CONTENT_LENGTH` | 800 characters | 500 characters |
+| `MAX_EVIDENCE_CONTEXT_CHARS` | 12,000 characters | 6,000 characters |
+| `MAX_DAILY_RESEARCH_RUNS` | 10 | 5 |
+| `RESEARCH_COOLDOWN_SECONDS` | 60 seconds | 60 seconds |
+
+These overrides are configured through Streamlit Community Cloud secrets without modifying the application's default configuration.
+
+Reducing the evidence context budget helps manage LLM token consumption but may reduce the amount of collected evidence available during evaluation and report generation.
+
+All other execution settings retain their application defaults.
+
+Application-wide usage controls are maintained in process memory. They are not persistent across application restarts and do not provide distributed rate limiting or guaranteed API quota enforcement.
+
+
 
 ## Running the Application
 
@@ -447,19 +506,79 @@ The CLI executes the research workflow and displays the generated report and exe
 
 Live research consumes external API resources.
 
+## Cloud Deployment
+
+Deep Research Agent is publicly deployed on Streamlit Community Cloud.
+
+**Live application:** [Launch Deep Research Agent](https://aashish-ai-research-agent.streamlit.app/)
+
+### Deployment Environment
+
+| Component | Configuration |
+|---|---|
+| Hosting platform | Streamlit Community Cloud |
+| Python version | 3.11 |
+| Source repository | GitHub |
+| Deployment branch | `main` |
+| Application entry point | `app.py` |
+| Dependency management | `uv` |
+| Dependency lock file | `uv.lock` |
+| Credential management | Streamlit deployment secrets |
+| Report persistence | Browser-based IndexedDB |
+
+### Deployment Architecture
+
+```mermaid
+flowchart TD
+    A[User Browser] --> B[Streamlit Application]
+    B --> C[Execution Guard]
+    C --> D[Usage Limiter]
+    D --> E[LangGraph Research Workflow]
+    E --> F[Groq LLM API]
+    E --> G[Tavily Search API]
+    E --> H[Research Report]
+    H --> B
+    B --> I[Browser IndexedDB]
+    B --> J[Markdown Report Download]
+```
+
+### Deployment Security and Resource Management
+
+- API credentials are configured through deployment secrets and are not exposed through the application interface.
+- Research executions are protected by a process-wide execution lock.
+- The public application accepts up to five research executions per UTC calendar day within the running application process.
+- A 60-second cooldown is enforced between accepted research executions.
+- Per-execution search, LLM, iteration, and time budgets remain active.
+- Server-side report file persistence is disabled for Streamlit research executions.
+- Generated reports can be stored locally in the user's browser and downloaded as Markdown files.
+
+### Deployment Scope
+
+The public deployment is intended as an engineering portfolio demonstration rather than a production-scale research service.
+
+Availability depends on hosting resources, application usage limits, and external API provider quotas. Application-wide usage controls are process-local and reset when the application restarts.
+
 ## Report Storage
+
+Deep Research Agent supports different report persistence mechanisms depending on the execution environment.
 
 ### Backend Storage
 
-Generated Markdown reports are saved when possible in:
+CLI and benchmark executions save generated Markdown reports when possible in:
 
 ```text
 reports/
 ```
 
+Filesystem persistence is enabled by default for backend research executions.
+
+Streamlit research executions explicitly disable filesystem persistence to prevent report accumulation on the application server.
+
+Disabling filesystem persistence does not prevent report generation, browser storage, or report downloads.
+
 ### Browser Storage
 
-The Streamlit application additionally stores serialized research results using IndexedDB.
+The Streamlit application stores serialized research results using IndexedDB.
 
 Stored results include research questions, tasks, evidence, evaluations, generated reports, execution metrics, termination reasons, and recorded errors.
 
@@ -467,11 +586,23 @@ Research question drafts are stored separately using localStorage.
 
 Saved reports can be restored without repeating research or making additional external API calls.
 
+Users can download generated research reports as Markdown files.
+
 Browser storage is specific to the browser profile and application origin. Clearing browser site data can remove saved research history.
 
-Deleting a browser-stored report does not delete its backend Markdown file or previously downloaded copies.
+Deleting a browser-stored report does not delete previously downloaded copies.
 
-Generated reports and environment secrets are excluded from Git version control.
+### Persistence by Execution Environment
+
+| Capability | CLI | Streamlit |
+|---|---|---|
+| Markdown report generation | Supported | Supported |
+| Backend filesystem persistence | Enabled by default | Disabled |
+| Browser IndexedDB persistence | Not applicable | Supported |
+| Report export | Filesystem output | Browser download |
+| Report restoration | Saved Markdown files | Serialized browser history |
+
+Generated report files and environment secrets are excluded from Git version control.
 
 ## Benchmarking
 
@@ -531,7 +662,7 @@ uv run python -m pytest tests/test_app.py -q
 ### Measure Backend and Frontend Coverage
 
 ```powershell
-uv run --locked python -m pytest --cov=research_agent --cov=frontend --cov=app --cov-report=term-missing -q
+uv run --locked python -m pytest --cov=research_agent --cov=frontend --cov=app --cov=main --cov-report=term-missing -q
 ```
 
 ### Recorded Automated Testing Results
@@ -551,6 +682,27 @@ Day 10 validation results recorded on December 24, 2026:
 
 The coverage measurement includes the research backend, Python frontend modules, and Streamlit application. It excludes the CLI, benchmark runner, and browser JavaScript coverage.
 
+Day 11 final regression results recorded on December 25, 2026:
+
+| Metric | Observed result |
+|---|---:|
+| Automated tests | 844 |
+| Passed | 844 |
+| Failed | 0 |
+| Python statement coverage | 92.83% |
+| Total executable statements | 2,121 |
+| Covered statements | 1,969 |
+| Uncovered statements | 152 |
+| Test execution duration | 28.74 seconds |
+
+Day 11 introduced 28 additional automated tests covering deployment safeguards, application-wide usage controls, execution locking, and report persistence behavior.
+
+The Day 11 coverage measurement includes the research backend, Python frontend modules, Streamlit application, and CLI. It excludes the benchmark runner and browser JavaScript coverage.
+
+The Day 10 and Day 11 coverage percentages are not directly comparable because the Day 11 measurement additionally includes the CLI.
+
+All 844 automated tests passed following public deployment, with no regressions detected by the test suite.
+
 ### Recorded Benchmark Results
 
 Day 10 evaluated all six benchmark cases: five live web research cases and one controlled synthetic evidence case.
@@ -567,6 +719,43 @@ Day 10 evaluated all six benchmark cases: five live web research cases and one c
 All six latest executions matched their expected research completion status, generated structured reports, saved reports, and recorded zero agent errors. BM-05 terminated at the restricted search budget; BM-06 disclosed conflicting synthetic evidence and uncertainty.
 
 These are the latest individual results, including selective reruns under different structured-output configurations. They are not a uniform final-configuration benchmark or a statistical reliability estimate. Earlier runs encountered evaluator and reporter failures. Groundedness succeeded in only two of the six latest runs; its separate API calls and duration are excluded from agent metrics. Estimated coverage measures planner-generated objectives, not independent benchmark objective coverage. Manual review identified source-quality and citation-formatting limitations.
+
+### Hosted Research Validation
+
+The public deployment was validated on December 25, 2026, using the BM-01 research question:
+
+> What is vector search and how does it work?
+
+| Metric | Observed result |
+|---|---:|
+| Deployment platform | Streamlit Community Cloud |
+| Research execution duration | 5.37 seconds |
+| Research tasks completed | 4/4 |
+| Evidence collected | 20 |
+| Evidence included in report context | 7 |
+| Evidence omitted from report context | 13 |
+| Report references | 7 |
+| Research iterations | 1 |
+| Search calls | 4 |
+| LLM calls | 3 |
+| Estimated objective coverage | 100% |
+| Recorded execution errors | 0 |
+| Termination reason | `evidence_sufficient` |
+| Research status | Complete |
+| Structured report generation | Passed |
+| Browser report persistence | Passed |
+| Report restoration after refresh | Passed |
+| Markdown report download | Passed |
+
+Earlier hosted executions encountered API authentication failures, structured-output validation errors, and provider rate limits. Authentication issues were resolved through deployment secret corrections, and more conservative cloud-specific resource limits were subsequently configured.
+
+The successful hosted execution demonstrated end-to-end research, evidence evaluation, structured report generation, browser persistence, and report export.
+
+The reduced evidence context budget allowed seven of the twenty collected sources to be included in the report context. All collected evidence remained available through the application interface.
+
+These results represent a single successful hosted execution rather than an average performance measurement or statistical reliability estimate. Estimated objective coverage does not independently establish factual accuracy or finding-level groundedness.
+
+Hosted cooldown enforcement was manually verified. Daily-limit exhaustion and concurrent-request rejection were covered by automated tests but were not independently exercised under live multi-user conditions.
 
 ### Reliability and Browser Validation
 
@@ -586,22 +775,44 @@ Detailed experimental results, comparative observations, testing limitations, an
 
 ## Current Limitations
 
+### Research Quality
+
 - Research quality depends on the configured language model, search provider, and available evidence.
 - Estimated coverage and model-based groundedness do not establish independent factual accuracy.
-- External provider rate limits and service failures can affect research execution.
-- Execution-time thresholds are not guaranteed hard wall-clock deadlines.
 - Fallback reports may contain incomplete research results.
 - All six benchmark cases were evaluated, but a uniform final-configuration rerun and independent factual verification remain outstanding.
-- Groq structured-output validation failures can persist despite strict schemas and bounded retries; the exact underlying cause is not established.
-- Four of six latest groundedness assessments were unsuccessful.
-- Live report review found occasional raw identifiers in free-text sections and weaknesses in authoritative source selection.
+- Four of six latest benchmark groundedness assessments were unsuccessful.
+- Live report review identified occasional raw identifiers in free-text sections and weaknesses in authoritative source selection.
 - Reference URLs were not independently verified.
-- An intermittent Streamlit test timeout and a fragment warning remain unresolved.
+- Evidence context limits can exclude potentially relevant sources from evaluation and report generation.
+- The hosted deployment uses a reduced evidence context budget to accommodate API provider constraints.
+
+### Execution Reliability
+
+- External provider rate limits and service failures can affect research execution.
+- Execution-time thresholds are not guaranteed hard wall-clock deadlines.
+- Groq structured-output validation failures can persist despite strict schemas and bounded retries; the exact underlying cause is not established.
+- Application-level resource budgets do not guarantee compliance with external provider token or request quotas.
+
+### Deployment and Scalability
+
+- The public application uses shared API credentials and resource quotas across user sessions.
+- The hosted application accepts up to five research executions per UTC calendar day within the running application process.
+- Execution locking and usage controls are process-local and reset when the application restarts.
+- Distributed execution locking and persistent global rate limiting are not implemented.
+- Authentication, server-enforced multi-user data isolation, and centralized report storage are not implemented.
+- Application availability depends on hosting resources and external API provider availability.
+- Public deployment has been validated, but production-scale reliability, load testing, and sustained multi-user operation have not been established.
+- Hosted daily-limit exhaustion and concurrent-request rejection have automated test coverage but have not been independently validated under live multi-user conditions.
+
+### Frontend and Testing
+
 - Streamlit AppTest does not execute browser JavaScript storage components.
 - Browser storage is local to the browser profile and application origin.
 - Browser report history is not synchronized across devices.
-- Authentication, multi-user isolation, and centralized report storage are not implemented.
-- Production deployment and production-level reliability have not yet been validated.
+- The Streamlit test timeout was increased from 3 to 15 seconds to mitigate intermittent test failures.
+- A previously observed Streamlit fragment warning remains unresolved.
+- Python statement coverage does not establish complete behavioral, integration, or browser JavaScript coverage.
 
 ## Development Progress
 
@@ -617,7 +828,7 @@ Detailed experimental results, comparative observations, testing limitations, an
 | Day 8 | Streamlit frontend and browser persistence | Completed |
 | Day 9 | Documentation and dependency packaging | Completed |
 | Day 10 | Final system validation | Completed with documented limitations |
-| Day 11 | Deployment | Planned |
+| Day 11 | Public deployment, resource protection, and hosted validation | Completed with documented limitations |
 
 ## Technical Documentation
 

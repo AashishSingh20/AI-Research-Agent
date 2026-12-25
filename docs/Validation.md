@@ -978,3 +978,252 @@ Local validation is complete with documented limitations. Day 11 should verify
 hosted installation, secret configuration, startup, a bounded live smoke test,
 report persistence and failure behavior in the deployed environment. Production
 availability, load capacity and independent research accuracy remain unverified.
+
+## Day 11 — Deployment and Hosted Validation
+
+**Validation date:** December 25, 2026
+
+### Deployment Overview
+
+Deep Research Agent was publicly deployed on Streamlit Community Cloud.
+
+- Hosting platform: Streamlit Community Cloud
+- Python version: 3.11
+- Deployment branch: main
+- Application entry point: app.py
+- Deployment implementation commit: `a87d477`
+- Live application: https://aashish-ai-research-agent.streamlit.app/
+
+Deployment validation included public accessibility, managed credentials,
+external API connectivity, end-to-end research execution, failure recovery,
+browser persistence, and report export.
+
+### Final Automated Regression
+
+The final automated regression was executed using:
+
+```powershell
+uv run --locked python -m pytest --cov=research_agent --cov=frontend --cov=app --cov=main --cov-report=term-missing
+```
+
+| Metric | Observed result |
+|---|---:|
+| Automated tests collected | 844 |
+| Tests passed | 844 |
+| Tests failed | 0 |
+| Python statement coverage | 92.83% |
+| Total executable statements | 2,121 |
+| Covered statements | 1,969 |
+| Uncovered statements | 152 |
+| Execution duration | 28.74 seconds |
+
+Day 11 added 28 automated test cases.
+
+The coverage measurement includes the research backend, Python frontend
+modules, Streamlit application, and CLI. It excludes benchmark runner
+coverage and browser JavaScript coverage.
+
+The Day 10 and Day 11 coverage measurements have different scopes
+because the Day 11 measurement includes the CLI.
+
+### Deployment Safeguard Validation
+
+| Safeguard | Automated validation | Hosted validation |
+|---|---|---|
+| Shared execution lock | Passed | Not independently tested |
+| Concurrent request rejection | Passed | Not independently tested |
+| Lock release after successful execution | Passed | Not independently tested |
+| Lock release after failed execution | Passed | Not independently tested |
+| Daily execution limit | Passed | Exhaustion not tested |
+| UTC daily counter reset | Passed | Not independently tested |
+| Research cooldown | Passed | Passed |
+| Cooldown boundary behavior | Passed | Not independently tested |
+| Accepted execution accounting | Passed | Not independently tested |
+| Rejected request accounting | Passed | Not independently tested |
+| Disabled normal report filesystem storage | Passed | Confirmed in logs |
+| Disabled fallback report filesystem storage | Passed | Confirmed in logs |
+| Disabled recovery report filesystem storage | Passed | Not independently tested |
+| Browser serialization compatibility | Passed | Report restoration passed |
+
+The execution guard, usage limiter, configuration, state management,
+execution recovery, and serialization modules achieved 100% Python
+statement coverage.
+
+Statement coverage does not establish complete behavioral coverage.
+
+### Hosted Deployment Failure Investigation
+
+Initial hosted executions encountered the following issues:
+
+| Issue | Observed evidence | Resolution |
+|---|---|---|
+| Application domain conflict | Requested subdomain unavailable | Selected a different subdomain |
+| Groq authentication failure | HTTP 401, invalid_api_key | Corrected deployment secret and restarted application |
+| Tavily authentication failure | InvalidAPIKeyError | Corrected deployment secret and restarted application |
+| Structured-output validation failure | HTTP 400, json_validate_failed | Tested a reduced cloud evidence context |
+| Provider rate limiting | HTTP 429, rate_limit_exceeded | Configured more conservative cloud resource limits |
+
+The application handled authentication and structured-output failures
+without crashing.
+
+Recognized non-retryable errors terminated individual API request retries.
+Structured-output failures and rate-limit errors were handled through
+bounded retries.
+
+When evaluation or report generation could not complete successfully,
+the workflow generated fallback reports.
+
+The exact underlying cause of the provider's structured-output
+validation failures remains unconfirmed.
+
+Authentication failures during evidence collection were observed to
+affect multiple research tasks before workflow termination. Immediate
+search-phase termination for provider-wide authentication failures
+remains a future reliability improvement.
+
+### Cloud Configuration Optimization
+
+The initial hosted configuration was adjusted to reduce resource
+consumption under the available provider limits.
+
+| Configuration | Before | After |
+|---|---:|---:|
+| Maximum evidence context characters | 12,000 | 6,000 |
+| Maximum evidence content length | 800 | 500 |
+| Maximum LLM calls | 20 | 15 |
+| Maximum daily research runs | 10 | 5 |
+| Research cooldown | 60 seconds | 60 seconds |
+
+These changes were applied through deployment secrets without modifying
+the local application defaults.
+
+Smaller evidence contexts can reduce prompt size but may also exclude
+relevant sources from evaluation and reporting.
+
+### Hosted End-to-End Research Experiment
+
+The BM-01 research question was reused for hosted validation:
+
+> What is vector search and how does it work?
+
+| Metric | Local Day 10 | Initial authenticated cloud run | Optimized cloud run |
+|---|---:|---:|---:|
+| Execution duration | 40.016s | 44.57s | 5.37s |
+| Completed research tasks | 4/4 | 4/4 | 4/4 |
+| Collected evidence | 20 | 20 | 20 |
+| Research iterations | 1 | 1 | 1 |
+| Search calls | 4 | 4 | 4 |
+| LLM calls | 5 | 7 | 3 |
+| Estimated objective coverage | 100% | Unavailable | 100% |
+| Recorded execution errors | 0 | 2 | 0 |
+| Termination reason | evidence_sufficient | evaluation_failed | evidence_sufficient |
+| Report type | Structured | Fallback | Structured |
+
+The optimized hosted execution successfully completed planning,
+evidence collection, objective-based evaluation, and structured
+citation-backed report generation.
+
+These are individual execution observations rather than repeated
+performance measurements conducted under identical conditions.
+
+The differences in execution duration cannot be attributed exclusively
+to the configuration changes.
+
+### Hosted Evidence Context Observations
+
+The successful hosted execution collected 20 evidence sources.
+
+| Evidence handling | Count |
+|---|---:|
+| Total collected sources | 20 |
+| Sources included in report context | 7 |
+| Included sources shortened | 6 |
+| Sources omitted from report context | 13 |
+| Final report references | 7 |
+
+All collected evidence remained available through the application
+interface.
+
+The report explicitly disclosed the number of omitted and shortened
+sources.
+
+Manual inspection confirmed that all seven citation identifiers
+corresponded to entries in the references section.
+
+Independent source verification and finding-level groundedness
+assessment were not performed for this hosted execution.
+
+### Manual Report Quality Observations
+
+The successful hosted report contained:
+
+- An executive summary.
+- Structured research findings.
+- Inline citations.
+- Objective-based evidence assessments.
+- Research limitations.
+- A conclusion.
+- Seven corresponding references.
+
+Manual review also identified remaining research quality limitations:
+
+- Flat brute-force search was incorrectly grouped with approximate nearest-neighbor methods.
+- Several references were commercial glossaries or blogs rather than authoritative technical sources.
+- Some executive summary claims lacked direct inline citations.
+
+The reported 100% estimated objective coverage does not independently
+establish complete factual accuracy.
+
+### Hosted Application Validation
+
+| Validation scenario | Result |
+|---|---|
+| Cloud dependency installation | Passed |
+| Application startup | Passed |
+| Public accessibility without authentication | Passed |
+| Groq authentication after correction | Passed |
+| Tavily authentication after correction | Passed |
+| End-to-end research execution | Passed |
+| Structured report generation | Passed |
+| Citation-to-reference mapping | Passed |
+| Fallback report generation | Passed |
+| Cooldown rejection | Passed |
+| Browser report persistence | Passed |
+| Report restoration after refresh | Passed |
+| Markdown report download | Passed |
+| Server report persistence prevention | Confirmed in application logs |
+| Hosted daily-limit exhaustion | Not tested |
+| Hosted concurrent-request rejection | Not independently tested |
+| Production load testing | Not performed |
+| Independent factual verification | Not performed |
+
+### Remaining Validation Requirements
+
+- Repeated hosted research executions across different benchmark questions.
+- Independent factual and source verification.
+- Finding-level groundedness assessment under the hosted configuration.
+- Live multi-user concurrency and daily usage exhaustion testing.
+- Adversarial prompt-injection testing using untrusted external evidence.
+- Token-aware context management and evaluation of evidence-selection quality.
+- Long-duration availability and resource consumption testing.
+- Comprehensive hosted browser and mobile compatibility testing.
+- Distributed quota enforcement and authentication if required for future production use.
+
+### Day 11 Validation Conclusion
+
+The project has successfully progressed from a locally validated research
+agent to a publicly accessible cloud-hosted portfolio application.
+
+The final automated regression passed all 844 tests with 92.83% Python
+statement coverage.
+
+Hosted validation demonstrated a successful end-to-end research
+execution, structured report generation, browser persistence, report
+download, cooldown enforcement, and graceful failure handling.
+
+The deployment is suitable for a limited engineering portfolio
+demonstration.
+
+Production-scale reliability, sustained multi-user operation,
+independent factual accuracy, and guaranteed provider quota enforcement
+have not been established.

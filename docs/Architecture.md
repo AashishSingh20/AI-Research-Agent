@@ -230,6 +230,7 @@ The state is initialized independently for each research execution.
 | termination_reason | str or None | Reason research stopped |
 | final_report | str | Generated Markdown report |
 | report_path | str or None | Saved report location |
+| persist_report | bool | Controls whether generated reports are saved to the backend filesystem |
 | structured_report | ResearchReport or None | Structured report data |
 | report_evidence | list[Evidence] | Evidence supplied to the reporter |
 
@@ -246,6 +247,19 @@ The initialize_state function:
 
 A monotonic clock is used because elapsed-time measurement should
 not depend on changes to the system's wall clock.
+
+The state initializer supports a configurable report persistence policy:
+
+```python
+initialize_state(question: str, *, persist_report: bool = True)
+```
+
+Filesystem persistence is enabled by default for CLI and benchmark executions.
+
+Streamlit executions explicitly disable filesystem persistence.
+Browser-restored research states also disable filesystem persistence.
+
+Both the reporter and execution recovery mechanisms respect this policy.
 
 ### 5.2 State Preservation
 
@@ -638,13 +652,30 @@ validation and does not constitute independent fact-checking.
 
 ### 11.4 Report Persistence
 
-Generated reports are stored as Markdown files when storage
-operations succeed.
+Report generation and filesystem persistence are separate responsibilities.
 
-The execution state retains the generated report content and its
-storage path.
+The `persist_report` field in ResearchState determines whether generated
+Markdown reports should be written to the backend filesystem.
 
-When saving fails, the report can remain available in memory.
+| Execution environment | Filesystem persistence |
+|---|---|
+| CLI | Enabled by default |
+| Benchmark runner | Enabled by default |
+| Streamlit application | Disabled |
+| Restored browser state | Disabled |
+
+When filesystem persistence is enabled, reports are saved in the
+`reports/` directory using timestamped, unique filenames.
+
+Both normal report generation and execution recovery respect the
+persistence policy.
+
+When filesystem persistence is disabled, generated reports remain
+available in memory and can be transferred to browser storage or
+downloaded through the Streamlit interface.
+
+Filesystem storage failures are handled without discarding the
+generated report.
 
 ## 12. Execution Orchestration and Failure Recovery
 
@@ -813,6 +844,128 @@ It does not provide:
 
 Browser storage should not be treated as a permanent backup.
 
+### 13.5 Application-Wide Execution Protection
+
+The Streamlit application implements additional resource protection
+before invoking the research backend.
+
+These mechanisms complement the existing per-execution research budgets.
+
+| Component | Responsibility |
+|---|---|
+| `frontend/execution_guard.py` | Prevent overlapping research executions |
+| `frontend/usage_limiter.py` | Enforce daily execution limits and cooldown |
+| `research_agent/config.py` | Define configurable usage restrictions |
+| `app.py` | Coordinate execution protection and session state |
+
+#### Execution Lock
+
+A shared Python threading lock is cached using Streamlit's
+`cache_resource` mechanism.
+
+The application acquires the lock without blocking before starting
+research. If another execution holds the lock, the request is rejected.
+
+The lock is released through a finally block after successful or
+failed executions.
+
+#### Usage Limiter
+
+The UsageLimiter maintains a shared daily execution counter,
+the current UTC calendar date, and the previous execution completion time.
+
+The limiter:
+
+- Resets daily usage when the UTC calendar date changes.
+- Rejects research requests when the daily allowance is exhausted.
+- Rejects requests during an active cooldown.
+- Reserves usage before starting an accepted execution.
+- Starts cooldown after accepted executions finish.
+- Counts failed accepted executions toward the daily allowance.
+- Does not consume allowance for rejected requests.
+
+A monotonic clock is used for cooldown calculations.
+
+Reservation and completion tracking are protected by the execution lock.
+
+#### Execution Admission Flow
+
+```mermaid
+flowchart TD
+    A[Research Request] --> B[Validate Configuration]
+    B --> C{Execution Lock Available?}
+    C -->|No| D[Reject Request]
+    C -->|Yes| E{Daily Allowance Available?}
+    E -->|No| F[Reject and Release Lock]
+    E -->|Yes| G{Cooldown Expired?}
+    G -->|No| F
+    G -->|Yes| H[Reserve Execution]
+    H --> I[Execute Research Workflow]
+    I --> J[Preserve Research Result]
+    J --> K[Record Completion Time]
+    K --> L[Release Execution Lock]
+```
+
+These safeguards operate within one application process.
+They do not implement distributed locking, persistent quotas,
+authentication, or provider-level rate limiting.
+
+### 13.6 Cloud Deployment Architecture
+
+The application is publicly deployed on Streamlit Community Cloud.
+
+**Live application:** https://aashish-ai-research-agent.streamlit.app/
+
+| Component | Deployment configuration |
+|---|---|
+| Source repository | GitHub |
+| Branch | main |
+| Entry point | app.py |
+| Python runtime | 3.11 |
+| Dependency management | uv.lock |
+| API credentials | Streamlit deployment secrets |
+| Persistent report history | Browser IndexedDB |
+| Server-side report files | Disabled for Streamlit executions |
+
+The existing LangGraph research backend is reused without introducing
+a separate REST API, database, or distributed execution infrastructure.
+
+#### Cloud Resource Configuration
+
+| Setting | Local default | Hosted value |
+|---|---:|---:|
+| Maximum LLM calls | 20 | 15 |
+| Maximum evidence context | 12,000 characters | 6,000 characters |
+| Maximum evidence content length | 800 characters | 500 characters |
+| Daily research executions | 10 | 5 |
+| Research cooldown | 60 seconds | 60 seconds |
+
+Cloud-specific settings are supplied through environment variables
+configured in Streamlit deployment secrets.
+
+These settings reduce resource consumption but can exclude relevant
+evidence and do not guarantee compliance with provider token quotas.
+
+#### Deployment Component Flow
+
+```mermaid
+flowchart TD
+    A[User Browser] --> B[Streamlit Application]
+    S[Deployment Secrets] --> B
+    B --> C[Execution Guard]
+    C --> D[Usage Limiter]
+    D --> E[LangGraph Research Backend]
+    E --> F[Groq API]
+    E --> G[Tavily API]
+    E --> H[Generated Report]
+    H --> B
+    B --> I[Browser IndexedDB]
+    B --> J[Markdown Download]
+```
+
+The deployment is intended as a resource-bounded engineering portfolio
+demonstration rather than a production-scale research service.
+
 ## 14. Architectural Limitations
 
 The current implementation has the following limitations:
@@ -854,6 +1007,19 @@ The current implementation has the following limitations:
 
 These limitations define the current system boundaries and should
 be considered when interpreting research outputs.
+
+### Deployment Limitations
+
+- Execution locks and usage counters are shared only within one application process.
+- Usage counters and cooldown state reset when the application restarts.
+- Public visitors share the application's external API quotas.
+- Distributed execution controls and persistent rate limiting are not implemented.
+- Authentication and server-enforced multi-user data isolation are not implemented.
+- Provider request and token quotas may be reached before application budgets are exhausted.
+- Reduced hosted evidence contexts may omit relevant research information.
+- Cached API clients and configuration may require an application restart after credential changes.
+- Production-scale load testing and sustained multi-user operation have not been established.
+- Hosted concurrent-request rejection and daily-limit exhaustion have not been independently validated under live conditions.
 
 ## Related Documentation
 
