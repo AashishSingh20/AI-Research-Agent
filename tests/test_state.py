@@ -23,6 +23,7 @@ def test_initialize_state_defaults():
     assert state["termination_reason"] is None
     assert state["final_report"] == ""
     assert state["report_path"] is None
+    assert state["persist_report"] is True
 
 
 @pytest.mark.parametrize("question", ["", " ", "   "])
@@ -58,3 +59,14 @@ def test_initialize_state_start_time():
     after = monotonic()
 
     assert before <= state["start_time"] <= after
+
+@pytest.mark.parametrize("persist_report", [True, False])
+def test_initialize_state_report_persistence(persist_report):
+    """Verify that report persistence can be configured per execution."""
+
+    state = initialize_state(
+        "What is Agentic AI?",
+        persist_report=persist_report,
+    )
+
+    assert state["persist_report"] is persist_report

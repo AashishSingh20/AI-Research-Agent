@@ -17,6 +17,8 @@ from uuid import uuid4
 from time import monotonic
 
 from frontend.report_storage import render_report_storage
+from frontend.execution_guard import get_execution_lock
+from frontend.usage_limiter import get_usage_limiter
 
 from frontend.serialization import (
     serialize_research_result,
@@ -489,6 +491,10 @@ def run_research(question: str) -> None:
     """Execute scheduled research and preserve its results."""
 
     logger = get_logger(__name__)
+    execution_lock = None
+    lock_acquired = False
+    usage_limiter = None
+    usage_reserved = False
 
     # Clear errors from previous executions.
     st.session_state["research_error"] = None
@@ -510,15 +516,44 @@ def run_research(question: str) -> None:
             or not settings.tavily_api_key.get_secret_value().strip()
         ):
             st.session_state["research_error"] = (
-                "Tavily API key is missing. Please check your .env file."
+                "Tavily API key is missing. "
+                "Please contact the application administrator."
             )
             return
 
         # Configure logging.
         configure_logging(settings.log_level)
 
-        # Create a fresh research state.
-        state = initialize_state(question)
+        # Prevent simultaneous research across sessions.
+        execution_lock = get_execution_lock()
+        lock_acquired = execution_lock.acquire(blocking=False)
+
+        if not lock_acquired:
+            st.session_state["research_error"] = (
+                "Another research execution is currently running. "
+                "Please try again later."
+            )
+            return
+
+        # Enforce application-wide research usage limits.
+        usage_limiter = get_usage_limiter()
+
+        usage_error = usage_limiter.try_reserve(
+            max_daily_runs=settings.max_daily_research_runs,
+            cooldown_seconds=settings.research_cooldown_seconds,
+        )
+
+        if usage_error is not None:
+            st.session_state["research_error"] = usage_error
+            return
+
+        usage_reserved = True
+
+        # Streamlit reports are persisted through browser storage.
+        state = initialize_state(
+            question,
+            persist_report=False,
+        )
 
         # Execute the existing research workflow.
         with st.spinner(
@@ -579,8 +614,18 @@ def run_research(question: str) -> None:
         )
 
     finally:
-        # Always reset the execution flag.
-        st.session_state["is_research_running"] = False
+        try:
+            # Start cooldown only for accepted research executions.
+            if usage_reserved and usage_limiter is not None:
+                usage_limiter.mark_completed()
+
+        finally:
+            # Release the shared lock only if acquired by this execution.
+            if lock_acquired and execution_lock is not None:
+                execution_lock.release()
+
+            # Always reset the execution flag.
+            st.session_state["is_research_running"] = False
 
 
 def render_research_status(result: dict) -> None:
@@ -1288,7 +1333,7 @@ def render_settings_page() -> None:
     except ValidationError:
         st.error(
             "Invalid application configuration. "
-            "Please check your .env file."
+            "Please contact the application administrator."
         )
         return
 
@@ -1391,9 +1436,9 @@ def render_settings_page() -> None:
         )
 
     st.info(
-        "Settings are read-only. To modify the configuration, "
-        "update the corresponding environment variables "
-        "in your .env file and restart the application."
+        "Settings are read-only. Configuration is managed "
+        "by the application administrator through environment "
+        "variables or deployment secrets."
     )
 
 

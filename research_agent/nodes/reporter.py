@@ -715,21 +715,26 @@ def reporter_node(state: ResearchState) -> dict:
 
     report_path = None
 
-    try:
-        report_path = save_report(final_report)
+    # Save the report only when filesystem persistence is enabled.
+    if state["persist_report"]:
+        try:
+            report_path = save_report(final_report)
 
-        logger.info("Report saved successfully")
+            logger.info("Report saved successfully")
 
-    except OSError as exc:
+        except OSError as exc:
 
-        logger.error(
-            "Report storage failed. Error type: %s",
-            type(exc).__name__,
-        )
+            logger.error(
+                "Report storage failed. Error type: %s",
+                type(exc).__name__,
+            )
 
-        errors.append(
-            f"Report storage failed: {type(exc).__name__}"
-        )
+            errors.append(
+                f"Report storage failed: {type(exc).__name__}"
+            )
+
+    else:
+        logger.info("Report filesystem persistence disabled")
 
     logger.info(
         "Report generation finished. Report characters: %d, "
@@ -747,4 +752,3 @@ def reporter_node(state: ResearchState) -> dict:
         "llm_call_count": llm_call_count,
         "errors": errors,
     }
-

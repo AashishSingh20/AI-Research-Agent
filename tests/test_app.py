@@ -1,5 +1,6 @@
 from pathlib import Path
 import pytest
+from threading import Lock
 
 from streamlit.testing.v1 import AppTest
 from unittest.mock import Mock
@@ -14,9 +15,12 @@ from research_agent.models import (
     ResearchReport,
 )
 
+from frontend.usage_limiter import UsageLimiter
+
 # Locate the Streamlit application.
 APP_PATH = Path(__file__).resolve().parents[1] / "app.py"
 
+APP_TEST_TIMEOUT = 15
 
 @pytest.fixture(autouse=True)
 def mock_frontend_settings(monkeypatch):
@@ -37,6 +41,19 @@ def mock_frontend_settings(monkeypatch):
         "research_agent.utils.metrics.get_settings",
         lambda: settings,
     )
+
+@pytest.fixture(autouse=True)
+def mock_frontend_usage_limiter(monkeypatch):
+    """Provide an isolated usage limiter for each frontend test."""
+
+    limiter = UsageLimiter()
+
+    monkeypatch.setattr(
+        "frontend.usage_limiter.get_usage_limiter",
+        lambda: limiter,
+    )
+
+    return limiter
 
 @pytest.fixture(autouse=True)
 def mock_browser_report_storage(monkeypatch):
@@ -86,7 +103,7 @@ def test_app_loads_without_exceptions():
 
     app = AppTest.from_file(
         str(APP_PATH),
-        default_timeout=15,
+        default_timeout=APP_TEST_TIMEOUT,
     )
 
     app.run()
@@ -98,7 +115,7 @@ def test_app_loads_without_exceptions():
 def test_empty_research_question_is_rejected():
     """Verify that an empty question does not trigger research."""
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     # Locate the research submission button.
@@ -132,7 +149,7 @@ def test_empty_research_question_is_rejected():
 def test_example_prompt_populates_research_question():
     """Verify that an example button populates the research input."""
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     # Locate the Edge AI example button.
@@ -164,20 +181,46 @@ def test_example_prompt_populates_research_question():
     assert len(app.exception) == 0
 
 
-def test_research_executes_once_across_reruns(monkeypatch):
+def test_research_executes_once_across_reruns(
+    monkeypatch,
+    mock_frontend_usage_limiter,
+):
     """Verify that a submitted question executes research only once."""
 
     question = "What is Edge AI?"
+
+    # Simulate a fixed monotonic clock.
+    mock_clock = Mock(return_value=100.0)
+
+    monkeypatch.setattr(
+        "frontend.usage_limiter.monotonic",
+        mock_clock,
+    )
+
+    limiter = mock_frontend_usage_limiter
+
+    # Create an isolated execution lock.
+    execution_lock = Lock()
+
+    monkeypatch.setattr(
+        "frontend.execution_guard.get_execution_lock",
+        lambda: execution_lock,
+    )
 
     # Create test configuration without real API credentials.
     settings = Settings(
         _env_file=None,
         groq_api_key="test-groq-key",
         tavily_api_key="test-tavily-key",
+        max_daily_research_runs=2,
+        research_cooldown_seconds=60,
     )
 
     # Create a simulated backend result.
-    result = initialize_state(question)
+    result = initialize_state(
+        question,
+        persist_report=False,
+    )
     result["final_report"] = "# Test Research Report"
     result["termination_reason"] = "search_budget_exhausted"
 
@@ -195,7 +238,7 @@ def test_research_executes_once_across_reruns(monkeypatch):
     )
 
     # Start the test application.
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     # Enter a valid research question.
@@ -211,6 +254,14 @@ def test_research_executes_once_across_reruns(monkeypatch):
 
     # Verify that the backend executed exactly once.
     mock_execute.assert_called_once()
+
+    # Verify that Streamlit disables filesystem persistence.
+    submitted_state = mock_execute.call_args.args[0]
+
+    assert submitted_state["persist_report"] is False
+
+    # Verify that successful research releases the execution lock.
+    assert execution_lock.locked() is False
 
     # Verify that the result was preserved.
     assert app.session_state["research_result"] == result
@@ -229,13 +280,36 @@ def test_research_executes_once_across_reruns(monkeypatch):
     assert len(app.exception) == 0
 
 
-def test_research_error_persists_after_rerun(monkeypatch):
+def test_research_error_persists_after_rerun(
+    monkeypatch,
+    mock_frontend_usage_limiter,
+):
     """Verify that execution errors survive application reruns."""
+
+    # Simulate a fixed monotonic clock.
+    mock_clock = Mock(return_value=100.0)
+
+    monkeypatch.setattr(
+        "frontend.usage_limiter.monotonic",
+        mock_clock,
+    )
+
+    limiter = mock_frontend_usage_limiter
+
+    # Create an isolated execution lock.
+    execution_lock = Lock()
+
+    monkeypatch.setattr(
+        "frontend.execution_guard.get_execution_lock",
+        lambda: execution_lock,
+    )
 
     settings = Settings(
         _env_file=None,
         groq_api_key="test-groq-key",
         tavily_api_key="test-tavily-key",
+        max_daily_research_runs=2,
+        research_cooldown_seconds=60,
     )
 
     # Simulate an unexpected backend failure.
@@ -253,7 +327,7 @@ def test_research_error_persists_after_rerun(monkeypatch):
         mock_execute,
     )
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     app.text_area(key="research_question").set_value(
@@ -267,6 +341,9 @@ def test_research_error_persists_after_rerun(monkeypatch):
     )
 
     submit_button.click().run()
+
+    # Verify that failed research releases the execution lock.
+    assert execution_lock.locked() is False
 
     expected_error = (
         "An unexpected error occurred during research. "
@@ -311,13 +388,31 @@ def test_research_error_persists_after_rerun(monkeypatch):
 
     mock_execute.assert_called_once()
 
+    # Verify that failed research activated cooldown.
+    assert limiter.try_reserve(2, 60) == (
+        "The application is in a research cooldown period. "
+        "Please try again in 60 seconds."
+    )
+
+    # Simulate cooldown expiry.
+    mock_clock.return_value = 160.0
+
+    # Verify that failed research consumed one daily execution.
+    assert limiter.try_reserve(2, 60) is None
+
+    # Verify that the daily allowance is now exhausted.
+    assert limiter.try_reserve(2, 60) == (
+        "The daily research limit has been reached. "
+        "Please try again after 00:00 UTC."
+    )
+
     assert len(app.exception) == 0
 
 
 def test_submit_button_disabled_while_research_running():
     """Verify that research cannot be submitted while running."""
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     # Simulate an active research execution.
@@ -365,7 +460,7 @@ def test_incomplete_research_displays_fallback_status():
     result["final_report"] = "# Partial Research Report"
     result["structured_report"] = None
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     # Store the simulated research result.
@@ -451,7 +546,7 @@ def test_complete_research_displays_success_status():
     result["final_report"] = "# Understanding Edge AI"
 
     # Start the test application.
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     # Store the completed research result.
@@ -511,7 +606,7 @@ def test_research_result_displays_report_and_evidence_tabs():
     result["evidence"] = [evidence]
     result["final_report"] = "# Edge AI Research Report"
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     # Store the research result.
@@ -577,7 +672,7 @@ def test_evidence_quality_scores_are_displayed_correctly():
     result["evidence"] = evidence_items
     result["final_report"] = "# Test Research Report"
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     app.session_state["research_result"] = result
@@ -647,7 +742,7 @@ def test_evidence_citation_classification():
         conclusion="Edge AI supports local intelligence.",
     )
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     app.session_state["research_result"] = result
@@ -685,7 +780,7 @@ def test_empty_evidence_displays_information_message():
     result["final_report"] = "# Incomplete Research Report"
     result["termination_reason"] = "search_budget_exhausted"
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     app.session_state["research_result"] = result
@@ -718,7 +813,7 @@ def test_report_download_button_visibility():
 
     result = initialize_state(question)
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     # Store a result without a report.
@@ -773,7 +868,7 @@ def test_execution_metrics_display_correct_values():
         report_saved=False,
     )
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     app.session_state["research_result"] = result
@@ -814,7 +909,7 @@ def test_execution_metrics_handles_missing_and_zero_coverage():
 
     metrics = calculate_execution_metrics(result)
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     app.session_state["research_result"] = result
@@ -870,7 +965,7 @@ def test_resource_budget_progress_handles_overruns():
         }
     )
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     app.session_state["research_result"] = result
@@ -924,7 +1019,7 @@ def test_execution_metrics_remain_stable_across_reruns():
         update={"duration_seconds": 18.91}
     )
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     app.session_state["research_result"] = result
@@ -954,7 +1049,7 @@ def test_execution_metrics_remain_stable_across_reruns():
 def test_sidebar_execution_status_transitions():
     """Verify idle, running, and failed execution states."""
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     # Verify the initial idle state.
@@ -1013,7 +1108,7 @@ def test_sidebar_handles_missing_tavily_configuration():
         "research_agent.config.get_settings",
         return_value=settings,
     ):
-        app = AppTest.from_file(str(APP_PATH))
+        app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
         app.run()
 
         # Verify that the configuration warning is displayed.
@@ -1034,7 +1129,7 @@ def test_sidebar_handles_missing_tavily_configuration():
 def test_sidebar_navigation_options():
     """Verify that all workspace navigation options are available."""
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     navigation = app.radio(key="active_page")
@@ -1074,7 +1169,7 @@ def test_workspace_page_routing(monkeypatch):
         lambda: settings,
     )
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     expected_titles = {
@@ -1110,7 +1205,7 @@ def test_workspace_page_routing(monkeypatch):
 def test_reports_page_empty_state():
     """Verify the Reports page before any research execution."""
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     app.radio(key="active_page").set_value("Reports").run()
@@ -1139,7 +1234,7 @@ def test_reports_page_start_research_navigation(monkeypatch):
         mock_execute,
     )
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     app.radio(key="active_page").set_value("Reports").run()
@@ -1171,7 +1266,7 @@ def test_examples_page_selects_question(monkeypatch):
         mock_execute,
     )
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     app.radio(key="active_page").set_value("Examples").run()
@@ -1207,7 +1302,7 @@ def test_research_question_persists_across_navigation():
 
     question = "How does AI improve cybersecurity?"
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     app.text_area(
@@ -1262,7 +1357,7 @@ def test_research_report_persists_across_navigation(monkeypatch):
         mock_execute,
     )
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     # Submit a research question.
@@ -1330,7 +1425,7 @@ def test_settings_page_displays_configuration(monkeypatch):
         lambda: settings,
     )
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     app.radio(key="active_page").set_value("Settings").run()
@@ -1380,7 +1475,7 @@ def test_settings_page_does_not_display_api_keys(monkeypatch):
         lambda: settings,
     )
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     app.radio(key="active_page").set_value("Settings").run()
@@ -1437,7 +1532,7 @@ def test_navigation_does_not_trigger_research(monkeypatch):
         mock_execute,
     )
 
-    app = AppTest.from_file(str(APP_PATH))
+    app = AppTest.from_file(str(APP_PATH), default_timeout=APP_TEST_TIMEOUT)
     app.run()
 
     pages = [
@@ -1470,3 +1565,271 @@ def test_navigation_does_not_trigger_research(monkeypatch):
 
     mock_execute.assert_not_called()
 
+def test_concurrent_research_request_is_rejected(
+    monkeypatch,
+    mock_frontend_usage_limiter,
+):
+    """Verify that research is rejected when the shared lock is occupied."""
+
+    # Create an isolated execution lock.
+    execution_lock = Lock()
+
+    monkeypatch.setattr(
+        "frontend.execution_guard.get_execution_lock",
+        lambda: execution_lock,
+    )
+
+    # Replace the backend to prevent real API calls.
+    mock_execute = Mock()
+
+    monkeypatch.setattr(
+        "research_agent.execution.execute_research",
+        mock_execute,
+    )
+
+    # Simulate another active research execution.
+    assert execution_lock.acquire(blocking=False)
+
+    try:
+        app = AppTest.from_file(
+            str(APP_PATH),
+            default_timeout=APP_TEST_TIMEOUT,
+        )
+        app.run()
+
+        app.text_area(key="research_question").set_value(
+            "What is Edge AI?"
+        )
+
+        submit_button = next(
+            button
+            for button in app.button
+            if button.label == "Start Research"
+        )
+
+        submit_button.click().run()
+
+        expected_error = (
+            "Another research execution is currently running. "
+            "Please try again later."
+        )
+
+        # Verify that the backend was never executed.
+        mock_execute.assert_not_called()
+
+        # Verify that the busy message is displayed.
+        assert app.session_state["research_error"] == expected_error
+
+        assert any(
+            error.value == expected_error
+            for error in app.error
+        )
+
+        # Verify that session execution state was reset.
+        assert app.session_state["is_research_running"] is False
+        assert app.session_state["pending_research_question"] is None
+        assert app.session_state["research_result"] is None
+
+        # Verify that the rejected request did not release
+        # the lock belonging to another execution.
+        assert execution_lock.locked()
+
+        # Verify that the rejected request did not consume
+        # daily allowance or activate cooldown.
+        limiter = mock_frontend_usage_limiter
+
+        assert limiter.try_reserve(1, 60) is None
+
+        # Verify that the single available allowance
+        # has now been consumed by the manual reservation.
+        assert limiter.try_reserve(1, 60) == (
+            "The daily research limit has been reached. "
+            "Please try again after 00:00 UTC."
+        )
+
+        assert len(app.exception) == 0
+
+    finally:
+        if execution_lock.locked():
+            execution_lock.release()
+
+def test_daily_research_limit_rejects_request(
+    monkeypatch,
+    mock_frontend_usage_limiter,
+):
+    """Verify that exhausted daily usage prevents research execution."""
+
+    # Create an isolated execution lock.
+    execution_lock = Lock()
+
+    monkeypatch.setattr(
+        "frontend.execution_guard.get_execution_lock",
+        lambda: execution_lock,
+    )
+
+    # Replace the backend to prevent real API calls.
+    mock_execute = Mock()
+
+    monkeypatch.setattr(
+        "research_agent.execution.execute_research",
+        mock_execute,
+    )
+
+    # Exhaust the configured daily research allowance.
+    from research_agent.config import get_settings
+
+    settings = get_settings()
+
+    limiter = mock_frontend_usage_limiter
+
+    for _ in range(settings.max_daily_research_runs):
+        assert limiter.try_reserve(
+            max_daily_runs=settings.max_daily_research_runs,
+            cooldown_seconds=0,
+        ) is None
+
+    # Initialize the application.
+    app = AppTest.from_file(
+        str(APP_PATH),
+        default_timeout=APP_TEST_TIMEOUT,
+    )
+
+    app.run()
+
+    # Submit a valid research question.
+    app.text_area(key="research_question").set_value(
+        "What is Edge AI?"
+    )
+
+    submit_button = next(
+        button
+        for button in app.button
+        if button.label == "Start Research"
+    )
+
+    submit_button.click().run()
+
+    expected_error = (
+        "The daily research limit has been reached. "
+        "Please try again after 00:00 UTC."
+    )
+
+    # Verify that the backend was never executed.
+    mock_execute.assert_not_called()
+
+    # Verify that the daily limit error is displayed.
+    assert app.session_state["research_error"] == expected_error
+
+    assert any(
+        error.value == expected_error
+        for error in app.error
+    )
+
+    # Verify that session execution state was reset.
+    assert app.session_state["is_research_running"] is False
+    assert app.session_state["pending_research_question"] is None
+    assert app.session_state["research_result"] is None
+
+    # Verify that the acquired execution lock was released.
+    assert not execution_lock.locked()
+
+    assert len(app.exception) == 0
+
+def test_research_cooldown_rejects_request(
+    monkeypatch,
+    mock_frontend_usage_limiter,
+):
+    """Verify that an active cooldown prevents research execution."""
+
+    # Create an isolated execution lock.
+    execution_lock = Lock()
+
+    monkeypatch.setattr(
+        "frontend.execution_guard.get_execution_lock",
+        lambda: execution_lock,
+    )
+
+    # Replace the backend to prevent real API calls.
+    mock_execute = Mock()
+
+    monkeypatch.setattr(
+        "research_agent.execution.execute_research",
+        mock_execute,
+    )
+
+    # Simulate a fixed monotonic clock.
+    mock_clock = Mock(return_value=100.0)
+
+    monkeypatch.setattr(
+        "frontend.usage_limiter.monotonic",
+        mock_clock,
+    )
+
+    # Configure deterministic usage limits for this test.
+    from research_agent.config import get_settings
+
+    settings = get_settings()
+    settings.max_daily_research_runs = 10
+    settings.research_cooldown_seconds = 60
+
+    limiter = mock_frontend_usage_limiter
+
+    # Simulate a completed research execution.
+    assert limiter.try_reserve(10, 60) is None
+
+    limiter.mark_completed()
+
+    # Simulate 20 seconds after completion.
+    mock_clock.return_value = 120.0
+
+    # Initialize the application.
+    app = AppTest.from_file(
+        str(APP_PATH),
+        default_timeout=APP_TEST_TIMEOUT,
+    )
+
+    app.run()
+
+    # Submit a valid research question.
+    app.text_area(key="research_question").set_value(
+        "What is Edge AI?"
+    )
+
+    submit_button = next(
+        button
+        for button in app.button
+        if button.label == "Start Research"
+    )
+
+    submit_button.click().run()
+
+    expected_error = (
+        "The application is in a research cooldown period. "
+        "Please try again in 40 seconds."
+    )
+
+    # Verify that the backend was never executed.
+    mock_execute.assert_not_called()
+
+    # Verify that the cooldown error is displayed.
+    assert app.session_state["research_error"] == expected_error
+
+    assert any(
+        error.value == expected_error
+        for error in app.error
+    )
+
+    # Verify that session execution state was reset.
+    assert app.session_state["is_research_running"] is False
+    assert app.session_state["pending_research_question"] is None
+    assert app.session_state["research_result"] is None
+
+    # Verify that the execution lock was released.
+    assert not execution_lock.locked()
+
+    # Verify that the rejected request did not restart cooldown.
+    mock_clock.return_value = 160.0
+
+    assert limiter.try_reserve(10, 60) is None
+
+    assert len(app.exception) == 0

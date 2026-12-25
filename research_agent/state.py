@@ -32,13 +32,20 @@ class ResearchState(TypedDict):
     final_report: str
     report_path: str | None
 
+    # Control whether reports are saved to the filesystem.
+    persist_report: bool
+
     # Preserve structured report for quality evaluation.
     structured_report: ResearchReport | None
 
     # Preserve the exact evidence supplied to the reporter.
     report_evidence: list[Evidence]
 
-def initialize_state(question: str) -> ResearchState:
+def initialize_state(
+    question: str,
+    *,
+    persist_report: bool = True,
+) -> ResearchState:
     """Create a fresh state for a research execution."""
 
     question = question.strip()
@@ -63,6 +70,7 @@ def initialize_state(question: str) -> ResearchState:
         "termination_reason": None,
         "final_report": "",
         "report_path": None,
+        "persist_report": persist_report,
         "structured_report": None,
         "report_evidence": [],
     }

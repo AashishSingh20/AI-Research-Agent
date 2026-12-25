@@ -85,20 +85,25 @@ def recover_execution(
     recovered_state["final_report"] = report
     recovered_state["report_path"] = None
 
-    try:
-        # Attempt to save the recovered report.
-        recovered_state["report_path"] = save_report(report)
+    # Save the recovered report only when persistence is enabled.
+    if recovered_state["persist_report"]:
+        try:
+            # Attempt to save the recovered report.
+            recovered_state["report_path"] = save_report(report)
 
-    except Exception as exc:
-        # Preserve the report in memory if saving fails.
-        logger.error(
-            "Recovery report storage failed. Error type: %s",
-            type(exc).__name__,
-        )
+        except Exception as exc:
+            # Preserve the report in memory if saving fails.
+            logger.error(
+                "Recovery report storage failed. Error type: %s",
+                type(exc).__name__,
+            )
 
-        recovered_state["errors"].append(
-            f"Recovery report storage failed: {type(exc).__name__}"
-        )
+            recovered_state["errors"].append(
+                f"Recovery report storage failed: {type(exc).__name__}"
+            )
+
+    else:
+        logger.info("Recovery report filesystem persistence disabled")
 
     return recovered_state
 

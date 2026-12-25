@@ -701,3 +701,34 @@ def test_recovery_preserves_historical_evaluation():
     assert state["last_successful_evaluation"] == evaluation
     assert state["errors"] == []
     assert state["termination_reason"] is None
+
+def test_recovery_report_storage_disabled():
+    """Verify that recovered reports are not saved when persistence is disabled."""
+
+    state = initialize_state(
+        "What is RAG?",
+        persist_report=False,
+    )
+
+    with patch(
+        "research_agent.execution.save_report"
+    ) as mock_save:
+
+        result = recover_execution(
+            state,
+            termination_reason="graph_execution_failed",
+            error_message="Simulated graph failure.",
+        )
+
+    # Verify that filesystem storage was never attempted.
+    mock_save.assert_not_called()
+
+    # Verify that the recovered report is preserved.
+    assert result["final_report"]
+    assert result["report_path"] is None
+
+    # Verify that the storage policy survives recovery.
+    assert result["persist_report"] is False
+
+    # Verify that the termination reason is preserved.
+    assert result["termination_reason"] == "graph_execution_failed"

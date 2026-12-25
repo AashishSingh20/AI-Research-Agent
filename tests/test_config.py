@@ -406,3 +406,63 @@ def test_minimum_context_settings():
 
     assert settings.max_evidence_content_length == 1
     assert settings.max_evidence_context_chars == 2
+
+def test_default_application_usage_limits():
+    """Verify default application-wide usage limits."""
+
+    settings = Settings(
+        _env_file=None,
+        groq_api_key="test-api-key",
+    )
+
+    assert settings.max_daily_research_runs == 10
+    assert settings.research_cooldown_seconds == 60
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_invalid_daily_research_limit(value):
+    """Reject zero or negative daily research limits."""
+
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            groq_api_key="test-api-key",
+            max_daily_research_runs=value,
+        )
+
+
+def test_invalid_research_cooldown():
+    """Reject negative research cooldown values."""
+
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            groq_api_key="test-api-key",
+            research_cooldown_seconds=-1,
+        )
+
+
+def test_custom_application_usage_limits():
+    """Verify that administrators can override usage limits."""
+
+    settings = Settings(
+        _env_file=None,
+        groq_api_key="test-api-key",
+        max_daily_research_runs=5,
+        research_cooldown_seconds=120,
+    )
+
+    assert settings.max_daily_research_runs == 5
+    assert settings.research_cooldown_seconds == 120
+
+
+def test_research_cooldown_can_be_disabled():
+    """Verify that zero is a valid cooldown value."""
+
+    settings = Settings(
+        _env_file=None,
+        groq_api_key="test-api-key",
+        research_cooldown_seconds=0,
+    )
+
+    assert settings.research_cooldown_seconds == 0

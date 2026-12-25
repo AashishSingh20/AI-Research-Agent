@@ -1258,3 +1258,64 @@ def test_evaluator_reference_does_not_bypass_finding_validation(
             evaluation_citation_state,
             context,
         )
+
+def test_reporter_node_storage_disabled(
+    sample_state,
+    sample_report,
+):
+    """Verify that disabling persistence prevents filesystem storage."""
+
+    sample_state["persist_report"] = False
+
+    with patch(
+        "research_agent.nodes.reporter.get_report_generator"
+    ) as fake_generator, patch(
+        "research_agent.nodes.reporter.save_report"
+    ) as fake_storage:
+
+        fake_generator.return_value.invoke.return_value = (
+            sample_report
+        )
+
+        result = reporter_node(sample_state)
+
+    # Verify that report generation still occurs.
+    fake_generator.return_value.invoke.assert_called_once()
+
+    # Verify that filesystem storage is never attempted.
+    fake_storage.assert_not_called()
+
+    # Verify that the generated report is preserved.
+    assert result["final_report"]
+    assert result["structured_report"] == sample_report
+    assert result["report_path"] is None
+    assert result["errors"] == []
+
+def test_reporter_fallback_storage_disabled(sample_state):
+    """Verify that fallback reports are not saved when persistence is disabled."""
+
+    sample_state["persist_report"] = False
+
+    with patch(
+        "research_agent.nodes.reporter.get_report_generator"
+    ) as fake_generator, patch(
+        "research_agent.nodes.reporter.save_report"
+    ) as fake_storage:
+
+        fake_generator.return_value.invoke.side_effect = (
+            RuntimeError("LLM request failed")
+        )
+
+        result = reporter_node(sample_state)
+
+    # Verify that structured report generation was attempted.
+    fake_generator.return_value.invoke.assert_called_once()
+
+    # Verify that filesystem storage was never attempted.
+    fake_storage.assert_not_called()
+
+    # Verify that the fallback report is preserved.
+    assert result["final_report"]
+    assert result["structured_report"] is None
+    assert result["report_path"] is None
+    assert "Reporter failed: RuntimeError" in result["errors"]

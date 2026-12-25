@@ -163,6 +163,7 @@ def deserialize_research_result(
 
         "final_report": data.final_report,
         "report_path": None,
+        "persist_report": False,
 
         "structured_report": data.structured_report,
         "report_evidence": data.report_evidence,

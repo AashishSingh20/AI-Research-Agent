@@ -424,7 +424,7 @@ def evaluator_node(state: ResearchState) -> dict:
         )
 
     except Exception as exc:
-        logger.exception(
+        logger.error(
             "Evaluation processing failed. Error type: %s",
             type(exc).__name__,
         )

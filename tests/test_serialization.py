@@ -97,7 +97,20 @@ def test_research_result_round_trip():
 
     for key, value in result.items():
 
-        if key not in {"start_time", "report_path"}:
+        if key not in {
+            "start_time",
+            "report_path",
+            "persist_report",
+        }:
+            assert restored_result[key] == value
+
+    for key, value in result.items():
+
+        if key not in {
+            "start_time",
+            "report_path",
+            "persist_report",
+        }:
             assert restored_result[key] == value
 
     assert restored_result["report_path"] is None
@@ -196,10 +209,16 @@ def test_structured_research_result_round_trip():
         deserialize_research_result(record)
     )
 
-    # Verify that all persistent state fields are preserved.
     for key, value in result.items():
-        if key not in {"start_time", "report_path"}:
+
+        if key not in {
+            "start_time",
+            "report_path",
+            "persist_report",
+        }:
             assert restored_result[key] == value
+
+    assert restored_result["persist_report"] is False
 
     # Verify that Python models were reconstructed.
     assert isinstance(

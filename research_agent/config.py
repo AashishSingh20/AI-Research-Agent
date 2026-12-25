@@ -95,6 +95,15 @@ class Settings(BaseSettings):
     # LLM calls reserved for final report generation.
     report_llm_reserve: int = Field(default=1, ge=0)
 
+    # Application-wide research usage limits
+
+    # Maximum research executions allowed per UTC calendar day
+    # within a single application process.
+    max_daily_research_runs: int = Field(default=10, ge=1)
+
+    # Minimum waiting time after a research execution finishes.
+    research_cooldown_seconds: int = Field(default=60, ge=0)
+
     @field_validator("groq_api_key")
     @classmethod
     def validate_groq_api_key(cls, value: SecretStr) -> SecretStr:
